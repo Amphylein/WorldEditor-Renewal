@@ -14,6 +14,11 @@ namespace A=M2Physics::AmphyCol;
 void check(bool value,const std::string& message){
  if(!value)throw std::runtime_error(message);
 }
+// Read diagnostics only after the operation has executed. Argument
+// evaluation order must not discard the error returned by the DLL.
+void checkStatus(bool value,const char* stage,const std::string& diagnostic){
+ if(!value)throw std::runtime_error(std::string(stage)+": "+diagnostic);
+}
 A::Scene fixture(bool floor){
  A::Scene s;s.name=floor?"smoke_map":"asymmetric_asset";
  A::Shape shape;shape.id=1;shape.flags=A::Ground|A::Blocker;
@@ -67,15 +72,15 @@ void live(const fs::path& dll){
  write(map,true);write(asset,false);
  PhysicsBridge b;std::string error;
  check(!b.Open(dll,map,"wrong_map",error)&&!b.Ready(),"Wrong map accepted");
- check(b.Open(dll,map,"smoke_map",error),"Open failed: "+error);
+ checkStatus(b.Open(dll,map,"smoke_map",error),"Open failed",error);
  hit(b,1250,1150,600,0);
  const float h=std::sqrt(0.5f),q[]={0,0,h,h},p[]={1000,1000,100};
- check(b.Add(asset,1,p,q,error),"First Add failed: "+error);
+ checkStatus(b.Add(asset,1,p,q,error),"First Add failed",error);
  hit(b,1250,1150,600,180); // mirrored/rotated triangle, blocker above ignored
  hit(b,750,1150,600,0); // wrong handedness would hit here
  hit(b,1250,1150,160,0); // lower storey still available
  const float p2[]={400,400,200};
- check(b.Add(asset,1,p2,q,error),"Second Add failed: "+error);
+ checkStatus(b.Add(asset,1,p2,q,error),"Second Add failed",error);
  hit(b,650,550,600,280);hit(b,1250,1150,600,180);
  check(!b.Add(asset,999,p,q,error),"Invalid cell accepted");
  const float bad[]={0,0,0,0};
@@ -85,13 +90,13 @@ void live(const fs::path& dll){
  check(!b.Ready(),"Bridge not reset");
  PhysicsRayHit result{};
  check(b.Ray(p,p,result)==-1,"Closed bridge query accepted");
- check(b.Open(dll,map,"smoke_map",error),"Reopen failed: "+error);
+ checkStatus(b.Open(dll,map,"smoke_map",error),"Reopen failed",error);
  hit(b,1250,1150,600,0); // live inserts must not modify source map
  std::cout<<"PASS: native editor DLL placement, basis, layers, rollback and reopen\n";
 }
 void compiled(const fs::path& dll,const fs::path& map,const fs::path& source){
  PhysicsBridge b;std::string error;
- check(b.Open(dll,map,"smoke_map",error,source),"Verified compiled scene open failed: "+error);
+ checkStatus(b.Open(dll,map,"smoke_map",error,source),"Verified compiled scene open failed",error);
  hit(b,1250,1150,600,180);
  hit(b,1250,1150,160,0);
  hit(b,750,1150,600,0);

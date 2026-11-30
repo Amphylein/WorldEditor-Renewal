@@ -50,3 +50,17 @@ if(WIN32)
  enable_testing()
  add_test(NAME EditorPhysicsLivePlacement COMMAND AmphyEditorPhysicsSmoke $<TARGET_FILE:AmphyEditorPhysicsBridge>)
 endif()
+
+# No private dependencies for this parser test, although the overlay
+# configure itself still requires the local physics checkout.
+enable_testing()
+add_executable(AmphyEditorMapInputsTest ../tests/map-inputs.cpp)
+target_compile_features(AmphyEditorMapInputsTest PRIVATE cxx_std_20)
+# Keep assert-based checks enabled even for Release.
+if(MSVC)
+ target_compile_options(AmphyEditorMapInputsTest PRIVATE /UNDEBUG)
+ set_property(TARGET AmphyEditorMapInputsTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+else()
+ target_compile_options(AmphyEditorMapInputsTest PRIVATE -UNDEBUG)
+endif()
+add_test(NAME EditorMapInputParser COMMAND AmphyEditorMapInputsTest)

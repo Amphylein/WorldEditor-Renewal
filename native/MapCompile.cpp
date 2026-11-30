@@ -29,6 +29,9 @@ constexpr std::size_t AttrBytes=TreeSide*TreeSide*4;
 void require(bool condition,const std::string& message) {
  if(!condition)throw std::runtime_error(message);
 }
+void requireStatus(bool condition,const char* stage,const std::string& error){
+ if(!condition)throw std::runtime_error(std::string(stage)+": "+error);
+}
 template<class T> void readValue(std::istream& in,T& value) {
  require(bool(in>>value),"Malformed compile plan");
 }
@@ -114,7 +117,7 @@ void build(const fs::path& input,const fs::path& output) {
   const auto grid=readGrid(input/("terrain-"+std::to_string(id)+".f32"));
   A::Shape shape;
   TerrainHeightGrid source{GridSide,GridSide,200.0f,{0,0,0},grid};
-  require(BuildTerrainShape(source,1,shape,&error),"Terrain: "+error);
+  requireStatus(BuildTerrainShape(source,1,shape,&error),"Terrain",error);
   A::Asset asset;asset.id=id;asset.name="terrain-"+std::to_string(id);asset.shapes.push_back(std::move(shape));
   scene.assets.push_back(std::move(asset));
   A::Instance instance;instance.id=id;instance.assetId=id;instance.cellId=id;
@@ -125,7 +128,7 @@ void build(const fs::path& input,const fs::path& output) {
   std::string basis;readValue(plan,basis);
   require(basis=="render"||basis=="map-local","Invalid asset basis");
   A::Scene source;
-  require(A::ReadFile(input/("asset-"+std::to_string(i+1)+".amphycol"),source,nullptr,&error,limits),"Asset read: "+error);
+  requireStatus(A::ReadFile(input/("asset-"+std::to_string(i+1)+".amphycol"),source,nullptr,&error,limits),"Asset read",error);
   require(source.assets.size()==1&&source.instances.size()==1&&source.instances[0].assetId==source.assets[0].id&&identity(source.instances[0].transform),"Expected reusable asset-local sidecar with one identity instance");
   auto asset=std::move(source.assets[0]);asset.id=sectors+i+1;
   asset.name="object-asset-"+std::to_string(i+1);
@@ -146,18 +149,18 @@ void build(const fs::path& input,const fs::path& output) {
   scene.instances.push_back(instance);
  }
  plan>>std::ws;require(plan.eof()&&!plan.bad(),"Trailing compile plan data");
- require(A::Validate(scene,&error,limits),"Scene invalid: "+error);
- require(A::WriteFile(acf,scene,&error,limits),"Scene write: "+error);
+ requireStatus(A::Validate(scene,&error,limits),"Scene invalid",error);
+ requireStatus(A::WriteFile(acf,scene,&error,limits),"Scene write",error);
  A::Scene loaded;A::FileInfo file;
- require(A::ReadFile(acf,loaded,&file,&error,limits),"Scene readback: "+error);
+ requireStatus(A::ReadFile(acf,loaded,&file,&error,limits),"Scene readback",error);
  // Real Jolt activation, all cells. Editor and current test-map runtime
  // use full activation; cross-cell partial streaming is not certified.
  RuntimePhysicsFacade facade;MapPhysicsManifest manifest;manifest.mapIndex=9001;
  manifest.assetMajor=file.major;manifest.assetMinor=file.minor;manifest.sceneHash=file.sceneHash;
  for(const auto& cell:loaded.cells)manifest.initialCellIds.push_back(cell.id);
- require(facade.ConfigureTestMap(9001,&error),"Physics config: "+error);
- require(facade.BeginActivation(manifest,file,loaded,1,&error),"Physics activation: "+error);
- require(facade.CommitInitialCells(1,&error)&&facade.GetReadyWorld()!=nullptr,"Physics cells: "+error);
+ requireStatus(facade.ConfigureTestMap(9001,&error),"Physics config",error);
+ requireStatus(facade.BeginActivation(manifest,file,loaded,1,&error),"Physics activation",error);
+ requireStatus(facade.CommitInitialCells(1,&error)&&facade.GetReadyWorld()!=nullptr,"Physics cells",error);
  const auto bodies=facade.GetLoadedBodyCount();
  require(bodies>0,"No physics bodies");
  writeAttributes(input/"server-attrs.raw",attr,width*4,height*4);
