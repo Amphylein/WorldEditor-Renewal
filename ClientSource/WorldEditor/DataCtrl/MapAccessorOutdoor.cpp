@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "MapAccessorOutdoor.h"
 #include "MapAccessorTerrain.h"
+#include <memory>
 #include "NonPlayerCharacterInfo.h"
 #include "../Dialog/MapArrangeHeightProgressDialog.h"
 #include "../MainFrm.h"
@@ -172,7 +173,7 @@ bool CMapOutdoorAccessor::SaveTerrains()
 			continue;
 		}
 
-		if (NULL != pTerrainAccessor)	// Assign µÇ¾î ÀÖ°í ´Ù¿îÄ³½ºÆÃÀÌ Á¦´ë·Î µÇ¾ú´Ù¸é(¤Ñ¤Ñ;) NULLÀÌ ¾Æ´Ô...
+		if (NULL != pTerrainAccessor)	// Assign ë˜ì–´ ìˆê³  ë‹¤ìš´ìºìŠ¤íŒ…ì´ ì œëŒ€ë¡œ ë˜ì—ˆë‹¤ë©´(ã…¡ã…¡;) NULLì´ ì•„ë‹˜...
 		{
 			WORD usCoordX, usCoordY;
 			pTerrainAccessor->GetCoordinate (&usCoordX, &usCoordY);
@@ -220,7 +221,7 @@ bool CMapOutdoorAccessor::SaveAreas()
 	{
 		CAreaAccessor * pAreaAccessor;
 
-		if (GetAreaPointer (i, (CArea**) &pAreaAccessor))	// Assign µÇ¾î ÀÖ°í ´Ù¿îÄ³½ºÆÃÀÌ Á¦´ë·Î µÇ¾ú´Ù¸é(¤Ñ¤Ñ;) NULLÀÌ ¾Æ´Ô...
+		if (GetAreaPointer (i, (CArea**) &pAreaAccessor))	// Assign ë˜ì–´ ìˆê³  ë‹¤ìš´ìºìŠ¤íŒ…ì´ ì œëŒ€ë¡œ ë˜ì—ˆë‹¤ë©´(ã…¡ã…¡;) NULLì´ ì•„ë‹˜...
 		{
 			WORD usCoordX, usCoordY;
 			pAreaAccessor->GetCoordinate (&usCoordX, &usCoordY);
@@ -254,9 +255,9 @@ void CMapOutdoorAccessor::DrawHeightBrush (DWORD dwBrushShape,
 
 	CTerrainAccessor * pTerrainAccessor = NULL;
 
-	// Phase1 : ÇÏÀÌÆ® ÇÊµå Á¶Á¤
+	// Phase1 : í•˜ì´íŠ¸ í•„ë“œ ì¡°ì •
 
-	// ÃÖ´ë 4°³·Î ³ª´¶´Ù... ±×¸®°í ±×¸®´Â ¼ø¼­´Â Ç×»ó ¿ŞÂÊ À§, ¿À¸¥ÂÊ À§, ¿ŞÂÊ ¾Æ·¡, ¿À¸¥ÂÊ ¾Æ·¡
+	// ìµœëŒ€ 4ê°œë¡œ ë‚˜ë‰œë‹¤... ê·¸ë¦¬ê³  ê·¸ë¦¬ëŠ” ìˆœì„œëŠ” í•­ìƒ ì™¼ìª½ ìœ„, ì˜¤ë¥¸ìª½ ìœ„, ì™¼ìª½ ì•„ë˜, ì˜¤ë¥¸ìª½ ì•„ë˜
 	if (lCellY < byBrushSize)
 	{
 		if (lCellX < byBrushSize)
@@ -416,7 +417,7 @@ void CMapOutdoorAccessor::DrawTextureBrush (DWORD dwBrushShape,
 		return;
 	}
 
-	// ¿©·¯°³·Î ³ª´«´Ù...
+	// ì—¬ëŸ¬ê°œë¡œ ë‚˜ëˆˆë‹¤...
 	if (GetTerrainPointer (byTerrainNum, (CTerrain**) &pTerrainAccessor))
 	{
 		pTerrainAccessor->DrawTextureBrush (dwBrushShape, rVectorTextureNum, lCellX, lCellY, bySubCellX, bySubCellY, byBrushSize, bErase, bDrawOnlyOnBlankTile);
@@ -526,7 +527,7 @@ void CMapOutdoorAccessor::DrawAttrBrush (DWORD dwBrushShape,
 	CTerrainAccessor * pTerrainAccessor = NULL;
 	BYTE ucTerrainNum = (wTerrainNumY - m_CurCoordinate.m_sTerrainCoordY + 1) * 3 + (wTerrainNumX - m_CurCoordinate.m_sTerrainCoordX + 1);
 
-	// ¿©·¯°³·Î ³ª´«´Ù...
+	// ì—¬ëŸ¬ê°œë¡œ ë‚˜ëˆˆë‹¤...
 	if (GetTerrainPointer (ucTerrainNum, (CTerrain**) &pTerrainAccessor))
 	{
 		pTerrainAccessor->DrawAttrBrush (dwBrushShape, byAttrFlag, lCellX, lCellY, bySubCellX, bySubCellY, byBrushSize, bErase);
@@ -679,7 +680,7 @@ void CMapOutdoorAccessor::DrawWaterBrush (DWORD dwBrushShape,
 	CTerrainAccessor * pTerrainAccessor = NULL;
 	BYTE ucTerrainNum = (wTerrainNumY - m_CurCoordinate.m_sTerrainCoordY + 1) * 3 + (wTerrainNumX - m_CurCoordinate.m_sTerrainCoordX + 1);
 
-	// ¿©·¯°³·Î ³ª´«´Ù...
+	// ì—¬ëŸ¬ê°œë¡œ ë‚˜ëˆˆë‹¤...
 
 	if (GetTerrainPointer (ucTerrainNum, (CTerrain**) &pTerrainAccessor))
 	{
@@ -1111,7 +1112,7 @@ void CMapOutdoorAccessor::DrawPatchAttr (long patchnum, BYTE byAttrFlag)
 
 bool CMapOutdoorAccessor::ResetToDefaultAttr()
 {
-	CTerrainAccessor * pTerrainAccessor = new CTerrainAccessor();
+	auto pTerrainAccessor = std::make_unique<CTerrainAccessor>();
 	pTerrainAccessor->SetMapOutDoor (this);
 	pTerrainAccessor->CopySettingFromGlobalSetting();
 
@@ -1146,8 +1147,6 @@ bool CMapOutdoorAccessor::ResetToDefaultAttr()
 			}
 		}
 	}
-	delete pTerrainAccessor;
-	pTerrainAccessor = NULL;
 	return true;
 }
 
@@ -1178,14 +1177,14 @@ bool CMapOutdoorAccessor::Load (float x, float y, float z)
 	LoadMonsterAreaInfo();
 	CreateTerrainPatchProxyList();
 	BuildQuadTree();
-	LoadWaterTexture(); // FIXME: ÀÓ½Ã·Î ¹° ÅØ½ºÃç¸¦ °­Á¦·Î ·ÎµåÇÏ°Ô ÇÏ¿´´Ù.
+	LoadWaterTexture(); // FIXME: ì„ì‹œë¡œ ë¬¼ í…ìŠ¤ì¶°ë¥¼ ê°•ì œë¡œ ë¡œë“œí•˜ê²Œ í•˜ì˜€ë‹¤.
 	CreateCharacterShadowTexture();
 
 	LoadGuildAreaList ("GuildAreaList.txt");
 
 	m_lOldReadX = -1;
 
-	// TODO: SetRenderingDevice¿¡¼­ Environment·Î ºÎÅÍ ¶óÀÌÆ® ¼Ó¼ºÀ» ³Ñ°ÜÁà¾ß ½ºÅÂÆ½ ¶óÀÌÆ®°¡ Á¦´ë·Î ÀÛµ¿ÇÑ´Ù.
+	// TODO: SetRenderingDeviceì—ì„œ Environmentë¡œ ë¶€í„° ë¼ì´íŠ¸ ì†ì„±ì„ ë„˜ê²¨ì¤˜ì•¼ ìŠ¤íƒœí‹± ë¼ì´íŠ¸ê°€ ì œëŒ€ë¡œ ì‘ë™í•œë‹¤.
 	CSpeedTreeForestDirectX9::Instance().SetRenderingDevice (ms_lpd3dDevice);
 
 	Update (x, y, z);
@@ -1355,7 +1354,7 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
 		return true;
 	}
 
-	// 	InitializeFog();	// FIXME: ÀÓ½Ã À§Ä¡, ¾ËÆÄ Æ÷±×¸¦ À§ÇÑ ÆÄÀÏÀ» ·Îµå ÇÑ´Ù.
+	// 	InitializeFog();	// FIXME: ì„ì‹œ ìœ„ì¹˜, ì•ŒíŒŒ í¬ê·¸ë¥¼ ìœ„í•œ íŒŒì¼ì„ ë¡œë“œ í•œë‹¤.
 
 	unsigned long ulID = (unsigned long) (wX) * 1000L + (unsigned long) (wY);
 	char filename[256];
@@ -1696,7 +1695,7 @@ void CMapOutdoorAccessor::SetMonsterNames()
 
 bool CMapOutdoorAccessor::SaveMonsterAreaInfo()
 {
-	//!! ÀúÀåÇÏÁö ¾Ê´Â´Ù.
+	//!! ì €ì¥í•˜ì§€ ì•ŠëŠ”ë‹¤.
 	return true;
 
 	char szFileName[256];

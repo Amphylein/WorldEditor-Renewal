@@ -2,6 +2,9 @@
 #include "../WorldEditor.h"
 #include "MapAccessorTerrain.h"
 #include "MapAccessorOutdoor.h"
+#include "SafeFileOutput.h"
+#include "LegacyAttrCodec.h"
+#include <cstring>
 #include <fcntl.h>
 //#include <dxtlib.h>
 #include <il/il.h>
@@ -358,7 +361,7 @@ void CTerrainAccessor::DrawWaterBrush (DWORD dwBrushShape,
 
 	if (MAX_WATER_NUM <= m_byNumWater)
 	{
-		//		Tracef("¥ı¿ÃªÛ π∞¿ª √ﬂ∞°«“ ºˆ æ¯Ω¿¥œ¥Ÿ.\n");
+		//		Tracef("ÎçîÏù¥ÏÉÅ Î¨ºÏùÑ Ï∂îÍ∞ÄÌï† Ïàò ÏóÜÏäµÎãàÎã§.\n");
 		//		return;
 	}
 	else
@@ -1143,67 +1146,53 @@ bool CTerrainAccessor::RAW_SaveTileMap (const std::string & c_rstrMapName)
 	return true;
 }
 
+namespace
+{
+std::filesystem::path LegacyAttrPath(const std::string& map, WORD x, WORD y)
+{
+    char sector[16]{};
+    snprintf(sector, sizeof(sector), "%06lu", static_cast<unsigned long>(x) * 1000UL + y);
+    return std::filesystem::path(map) / sector / "attr.atr";
+}
+}
+
 bool CTerrainAccessor::SaveAttrMap (const std::string & c_rstrMapName)
 {
-	char szFileName[256];
-	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
-	sprintf (szFileName, "%s\\%06u\\attr.atr", c_rstrMapName.c_str(), ulID);
-
-	FILE *fp = fopen (szFileName, "wb");				/* open the file */
-
-	if (!fp)
-	{
-		return false;
-	}
-
-	const WORD mapver = 2634;
-	fwrite (&mapver, sizeof (WORD), 1, fp);		/* write the magic number */
-
-	const WORD wWidth = ATTRMAP_XSIZE;
-	const WORD wHeight = ATTRMAP_YSIZE;
-	fwrite (&wWidth, sizeof (WORD), 1, fp);	/* write dimensions */
-	fwrite (&wHeight, sizeof (WORD), 1, fp);
-
-	int size = wWidth * wHeight * sizeof (BYTE);	/* find size */
-	fwrite (m_abyAttrMap, size, 1, fp);			/* write size bytes of data from map ptr */
-	fclose (fp);
-	return true;
+    try
+    {
+        AmphyEditor::SafeFileOutput output(LegacyAttrPath(c_rstrMapName, m_wX, m_wY));
+        return AmphyEditor::WriteAttr(output.Get(), ATTRMAP_XSIZE, ATTRMAP_YSIZE,
+            m_abyAttrMap, sizeof(m_abyAttrMap)) && output.Commit();
+    }
+    catch (const std::exception& e)
+    {
+        TraceError("SaveAttrMap: %s", e.what());
+        return false;
+    }
 }
 
 bool CTerrainAccessor::NewAttrMap (const std::string & c_rstrMapName)
 {
-	char szFileName[256];
-	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
-	sprintf (szFileName, "%s\\%06u\\attr.atr", c_rstrMapName.c_str(), ulID);
-
-	FILE *fp = fopen (szFileName, "wb");				/* open the file */
-	if (!fp)
-	{
-		return false;
-	}
-
-	const WORD mapver = 2634;
-	fwrite (&mapver, sizeof (WORD), 1, fp);		/* write the magic number */
-
-	const WORD wWidth = ATTRMAP_XSIZE;
-	const WORD wHeight = ATTRMAP_YSIZE;
-	fwrite (&wWidth, sizeof (WORD), 1, fp);	/* write dimensions */
-	fwrite (&wHeight, sizeof (WORD), 1, fp);
-
-	int size = wWidth * wHeight * sizeof (BYTE);	/* find size */
-	BYTE * pbyAttrMap = new BYTE[size];			/* write size bytes of data from map ptr */
-	memset (pbyAttrMap, 0, size);
-	fwrite (pbyAttrMap, size, 1, fp);
-
-	fclose (fp);
-	return true;
+    try
+    {
+        std::vector<unsigned char> empty(std::size_t(ATTRMAP_XSIZE) * ATTRMAP_YSIZE, 0);
+        AmphyEditor::SafeFileOutput output(LegacyAttrPath(c_rstrMapName, m_wX, m_wY));
+        // Creating a terrain must not erase a pre-existing attribute file.
+        return AmphyEditor::WriteAttr(output.Get(), ATTRMAP_XSIZE, ATTRMAP_YSIZE,
+            empty.data(), empty.size()) && output.Commit(false);
+    }
+    catch (const std::exception& e)
+    {
+        TraceError("NewAttrMap: %s", e.what());
+        return false;
+    }
 }
 
 void CTerrainAccessor::RecalculateWaterMap()
 {
 	BYTE byNumWaterFirst, byNumWaterSecond;
 	WORD wWidth, wHeight;
-	// Phase 1 : ∞∞¿∫ ≥Ù¿Ã π∞≥¢∏Æ π¯»£ ≈Î¿œ«—¥Ÿ.
+	// Phase 1 : Í∞ôÏùÄ ÎÜíÏù¥ Î¨ºÎÅºÎ¶¨ Î≤àÌò∏ ÌÜµÏùºÌïúÎã§.
 	for (byNumWaterFirst = 0; byNumWaterFirst < m_byNumWater - 1; ++byNumWaterFirst)
 	{
 		if (-1 == m_lWaterHeight[byNumWaterFirst])
@@ -1233,7 +1222,7 @@ void CTerrainAccessor::RecalculateWaterMap()
 		}
 	}
 
-	// Phase 2 : ∞¢ π¯»£¿« π∞ ∞≥ºˆ∏¶ ºæ¥Ÿ.
+	// Phase 2 : Í∞Å Î≤àÌò∏Ïùò Î¨º Í∞úÏàòÎ•º ÏÑºÎã§.
 	DWORD dwNumWater[MAX_WATER_NUM];
 	memset (dwNumWater, 0, sizeof (dwNumWater));
 
@@ -1249,7 +1238,7 @@ void CTerrainAccessor::RecalculateWaterMap()
 		}
 	}
 
-	// Phase 3 : π¯»£∏¶ æ’¿∏∑Œ π–æÓ ∫Ÿ¿Ã∞Ì π∞∞≥ºˆ ¡∂¡§«—¥Ÿ.
+	// Phase 3 : Î≤àÌò∏Î•º ÏïûÏúºÎ°ú Î∞ÄÏñ¥ Î∂ôÏù¥Í≥† Î¨ºÍ∞úÏàò Ï°∞Ï†ïÌïúÎã§.
 	BYTE byNumWaterAfterRecalculate = 0;
 
 	for (byNumWaterFirst = 0; byNumWaterFirst < MAX_WATER_NUM - 1; ++byNumWaterFirst)
@@ -1357,7 +1346,7 @@ bool CTerrainAccessor::SaveShadowFromD3DTexture9 (const std::string & c_rstrMapN
 	char szFileName[256];
 	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
 
-	// ±◊∏≤¿⁄ ∞¸∑√ ∆ƒ¿œµÈ¿ª Ω√¿€
+	// Í∑∏Î¶ºÏûê Í¥ÄÎ†® ÌååÏùºÎì§ÏùÑ ÏãúÏûë
 	sprintf (szFileName, "%s\\%06u\\shadowmap.tga", c_rstrMapName.c_str(), ulID);
 	DeleteFile (szFileName);
 
@@ -1367,13 +1356,13 @@ bool CTerrainAccessor::SaveShadowFromD3DTexture9 (const std::string & c_rstrMapN
 	sprintf (szFileName, "%s\\%06u\\shadowmap.bmp", c_rstrMapName.c_str(), ulID);
 	DeleteFile (szFileName);
 
-	// BMP∑Œ ¿˙¿Â
+	// BMPÎ°ú Ï†ÄÏû•
 	sprintf (szFileName, "%s\\%06u\\shadowmap.bmp", c_rstrMapName.c_str(), ulID);
 	D3DXSaveTextureToFile (szFileName, D3DXIFF_BMP, lpShadowTexture, NULL);
 
 	{
 		//////////////////////////////////////////////////////////////////////////
-		// ªÁ¿Ã¡Ó ¡Ÿø© BMP∑Œ ∫Ø»Ø
+		// ÏÇ¨Ïù¥Ï¶à Ï§ÑÏó¨ BMPÎ°ú Î≥ÄÌôò
 		ilInit();
 		ilEnable (IL_FILE_OVERWRITE);
 
@@ -1384,15 +1373,15 @@ bool CTerrainAccessor::SaveShadowFromD3DTexture9 (const std::string & c_rstrMapN
 		ilLoadImage (szFileName);
 		iluScale (256, 256, 1);
 
-		// πˆ±◊∞° ¿÷¥¬¡ˆ.. RAW µ•¿Ã≈Õ∑Œ ¿˙¿Â«œ∏È øÎ∑Æ¿Ã ≥ π´ ƒø¡Æº≠
-		// ¿˙¿Â «ﬂ¥Ÿ ¥ŸΩ√ ¿–¥¬¥Ÿ.. -_- ¿Ã∑Ø∏È µ ..
+		// Î≤ÑÍ∑∏Í∞Ä ÏûàÎäîÏßÄ.. RAW Îç∞Ïù¥ÌÑ∞Î°ú Ï†ÄÏû•ÌïòÎ©¥ Ïö©ÎüâÏù¥ ÎÑàÎ¨¥ Ïª§Ï†∏ÏÑú
+		// Ï†ÄÏû• ÌñàÎã§ Îã§Ïãú ÏùΩÎäîÎã§.. -_- Ïù¥Îü¨Î©¥ Îê®..
 		ilSaveImage (szFileName);
 		ilLoadImage (szFileName);
 
 		ilConvertImage (IL_RGBA, IL_BYTE);
-		iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+		iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 
-		// Raw Data (Shadow Map) ¿˙¿Â
+		// Raw Data (Shadow Map) Ï†ÄÏû•
 		ILubyte * pRawData = ilGetData();
 
 		#ifdef SHADOWMAP_TO_TGA
@@ -1443,7 +1432,7 @@ bool CTerrainAccessor::SaveShadowFromD3DTexture9 (const std::string & c_rstrMapN
 		}
 
 		//////////////////////////////////////////////////////////////////////////
-		// DDS (DXT1, Mipmap)∑Œµµ ¿˙¿Â
+		// DDS (DXT1, Mipmap)Î°úÎèÑ Ï†ÄÏû•
 		/*CompressionOptions DXT1Option;
 		memset(&DXT1Option, 0, sizeof(DXT1Option));
 
@@ -1475,7 +1464,7 @@ bool CTerrainAccessor::SaveShadowFromD3DTexture9 (const std::string & c_rstrMapN
 		ilDeleteImages (1, &image);
 	}
 
-	// BMP¥¬ ¿”Ω√ ∆ƒ¿œ¿Ãπ«∑Œ ¡ˆøÓ¥Ÿ.
+	// BMPÎäî ÏûÑÏãú ÌååÏùºÏù¥ÎØÄÎ°ú ÏßÄÏö¥Îã§.
 	sprintf (szFileName, "%s\\%06u\\shadowmap.bmp", c_rstrMapName.c_str(), ulID);
 	DeleteFile (szFileName);
 
@@ -1487,14 +1476,14 @@ bool CTerrainAccessor::SaveMiniMapFromD3DTexture9 (const std::string & c_rstrMap
 	char szFileName[256];
 	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
 
-	// ±◊∏≤¿⁄ ∞¸∑√ ∆ƒ¿œµÈ¿ª Ω√¿€
+	// Í∑∏Î¶ºÏûê Í¥ÄÎ†® ÌååÏùºÎì§ÏùÑ ÏãúÏûë
 	sprintf (szFileName, "%s\\%06u\\minimap.bmp", c_rstrMapName.c_str(), ulID);
 	DeleteFile (szFileName);
 	D3DXSaveTextureToFile (szFileName, D3DXIFF_BMP, lpMiniMapTexture, NULL);
 
 	{
 		//////////////////////////////////////////////////////////////////////////
-		// ªÁ¿Ã¡Ó ¡Ÿø© BMP∑Œ ∫Ø»Ø
+		// ÏÇ¨Ïù¥Ï¶à Ï§ÑÏó¨ BMPÎ°ú Î≥ÄÌôò
 		ilInit();
 		ilEnable (IL_FILE_OVERWRITE);
 
@@ -1505,9 +1494,9 @@ bool CTerrainAccessor::SaveMiniMapFromD3DTexture9 (const std::string & c_rstrMap
 		ilLoadImage (szFileName);
 
 		ilConvertImage (IL_RGBA, IL_BYTE);
-		iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+		iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 
-		// Raw Data (Shadow Map) ¿˙¿Â
+		// Raw Data (Shadow Map) Ï†ÄÏû•
 		ILubyte * pRawData = ilGetData();
 
 
@@ -1518,7 +1507,7 @@ bool CTerrainAccessor::SaveMiniMapFromD3DTexture9 (const std::string & c_rstrMap
 		D3DXSaveTextureToFile (szDDSFileName, D3DXIFF_DDS, lpMiniMapTexture, NULL);
 
 		//////////////////////////////////////////////////////////////////////////
-		// DDS (DXT1, Mipmap)∑Œ ¿˙¿Â
+		// DDS (DXT1, Mipmap)Î°ú Ï†ÄÏû•
 		/*CompressionOptions DXT1Option;
 
 		DXT1Option.bMipMapsInImage = false;
@@ -1549,7 +1538,7 @@ bool CTerrainAccessor::SaveMiniMapFromD3DTexture9 (const std::string & c_rstrMap
 		ilDeleteImages (1, &image);
 	}
 
-	// BMP¥¬ ¿”Ω√ ∆ƒ¿œ¿Ãπ«∑Œ ¡ˆøÓ¥Ÿ.
+	// BMPÎäî ÏûÑÏãú ÌååÏùºÏù¥ÎØÄÎ°ú ÏßÄÏö¥Îã§.
 	sprintf (szFileName, "%s\\%06u\\minimap.bmp", c_rstrMapName.c_str(), ulID);
 	DeleteFile (szFileName);
 
@@ -1724,23 +1713,32 @@ void CTerrainAccessor::RAW_NotifyAttrModified()
 
 bool CTerrainAccessor::RAW_LoadAndSaveDefaultAttrMap (const std::string & c_rstrMapName)
 {
-	char szAttrMapName[256];
-	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
+    try
+    {
+        const auto path = LegacyAttrPath(c_rstrMapName, m_wX, m_wY);
+        std::vector<unsigned char> data;
+        FILE* file = nullptr;
+        if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || !file)
+            return false;
+        const bool read = AmphyEditor::ReadAttr(file, ATTRMAP_XSIZE, ATTRMAP_YSIZE, data);
+        const bool closed = fclose(file) == 0;
+        if (!read || !closed)
+            return false;
 
-	sprintf (szAttrMapName, "%s\\%06u\\attr.atr", c_rstrMapName.c_str(), ulID);
-
-	LoadAttrMap (szAttrMapName);
-
-	for (DWORD dwY = 0; dwY < ATTRMAP_YSIZE; ++dwY)
-	{
-		for (DWORD dwX = 0; dwX < ATTRMAP_XSIZE; ++dwX)
-		{
-			m_abyAttrMap[dwY * ATTRMAP_XSIZE + dwX] &= ~0xF0;
-		}
-	}
-
-	SaveAttrMap (c_rstrMapName);
-	return true;
+        // Preserve the original reset semantics: only clear the high nibble.
+        AmphyEditor::ClearLegacyEventBits(data);
+        AmphyEditor::SafeFileOutput output(path);
+        if (!AmphyEditor::WriteAttr(output.Get(), ATTRMAP_XSIZE, ATTRMAP_YSIZE,
+            data.data(), data.size()) || !output.Commit())
+            return false;
+        memcpy(m_abyAttrMap, data.data(), data.size());
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TraceError("Reset attribute map: %s", e.what());
+        return false;
+    }
 }
 // Attr
 //////////////////////////////////////////////////////////////////////////

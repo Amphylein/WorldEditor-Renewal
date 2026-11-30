@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "MapManagerAccessor.h"
+#include "SafeFileOutput.h"
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <il/il.h>
@@ -172,8 +173,8 @@ CMapBase* CMapManagerAccessor::AllocMap()
 	CMapBase * pMap = new CMapOutdoorAccessor;
 
 	m_pMapAccessor = (CMapOutdoorAccessor*) pMap;
-	m_pMapAccessor->SetDrawShadow (true);			// ±‚∫ª∞™¿Ã false ∂Û ∂Û¿Ã∆Æ∏¶ æ»∏‘¿∏π«∑Œ .. ø©±‚º≠ «—¥Ÿ.
-	m_pMapAccessor->SetDrawCharacterShadow (true);	// ±‚∫ª∞™¿Ã false ∂Û ∂Û¿Ã∆Æ∏¶ æ»∏‘¿∏π«∑Œ .. ø©±‚º≠ «—¥Ÿ.
+	m_pMapAccessor->SetDrawShadow (true);			// Í∏∞Î≥∏Í∞íÏù¥ false Îùº ÎùºÏù¥Ìä∏Î•º ÏïàÎ®πÏúºÎØÄÎ°ú .. Ïó¨Í∏∞ÏÑú ÌïúÎã§.
+	m_pMapAccessor->SetDrawCharacterShadow (true);	// Í∏∞Î≥∏Í∞íÏù¥ false Îùº ÎùºÏù¥Ìä∏Î•º ÏïàÎ®πÏúºÎØÄÎ°ú .. Ïó¨Í∏∞ÏÑú ÌïúÎã§.
 
 	m_pHeightObserver = new CHeightObserver (m_pMapAccessor);
 	return pMap;
@@ -189,7 +190,7 @@ void CMapManagerAccessor::UpdateEditing()
 		{
 			EditTerrain();
 
-			// ∞Ì√ƒæﬂ «‘... Ω…∏ÆΩ∫ µ«∏Èº≠ EditX, EditY ∏∏¿∏∑Œ¥¬ «ÿ∞· æ»µ ..
+			// Í≥†Ï≥êÏïº Ìï®... Ïã¨Î¶¨Ïä§ ÎêòÎ©¥ÏÑú EditX, EditY ÎßåÏúºÎ°úÎäî Ìï¥Í≤∞ ÏïàÎê®..
 			RefreshObjectHeight (m_v3EditingCursorPosition.x,
 								 m_v3EditingCursorPosition.y,
 								 float (m_byBrushSize) * CTerrainImpl::CELLSCALE);
@@ -549,7 +550,7 @@ void CMapManagerAccessor::RefreshObjectHeight (float fx, float fy, float fHalfSi
 				continue;
 			}
 
-			// Dungeon Block ¿∫ ≥Ù¿Ã∏¶ ºˆ¡§«œ¡ˆ æ ¥¬¥Ÿ.
+			// Dungeon Block ÏùÄ ÎÜíÏù¥Î•º ÏàòÏ†ïÌïòÏßÄ ÏïäÎäîÎã§.
 			CProperty * pProperty;
 			if (CPropertyManager::Instance().Get (pObjectData->dwCRC, &pProperty))
 			{
@@ -880,88 +881,59 @@ void CMapManagerAccessor::LoadProperty (CPropertyTreeControler * pTreeControler)
 
 void CMapManagerAccessor::SaveCollisionData (const char* c_szFileName)
 {
-	short sTerrainCountX, sTerrainCountY;
-	m_pMapAccessor->GetTerrainCount (&sTerrainCountX, &sTerrainCountY);
+    if (!m_pMapAccessor || !c_szFileName || !*c_szFileName)
+        return;
+    try
+    {
+        short countX = 0, countY = 0;
+        m_pMapAccessor->GetTerrainCount(&countX, &countY);
+        if (countX <= 0 || countY <= 0)
+        {
+            LogBox("[ERROR] Collision export: invalid map dimensions.");
+            return;
+        }
 
-	FILE * File = fopen (c_szFileName, "wb");
-	if (!File)
-	{
-		return;
-	}
-	DWORD dwFourCC = MAKEFOURCC ('M', '2', 'C', 'D');
-	fwrite (&dwFourCC, 1, sizeof (DWORD), File);
-	fwrite (&sTerrainCountX, 1, sizeof (short), File);
-	fwrite (&sTerrainCountY, 1, sizeof (short), File);
+        AmphyEditor::SafeFileOutput output{std::filesystem::path(c_szFileName)};
+        FILE* file = output.Get();
+        const DWORD magic = MAKEFOURCC('M', '2', 'C', 'D');
+        if (!file || fwrite(&magic, sizeof(magic), 1, file) != 1
+            || fwrite(&countX, sizeof(countX), 1, file) != 1
+            || fwrite(&countY, sizeof(countY), 1, file) != 1)
+        {
+            LogBox("[ERROR] Collision export: cannot write staged header.");
+            return;
+        }
 
-	CAreaAccessor::OpenCollisionDataCountMapLog();
+        CAreaAccessor::OpenCollisionDataCountMapLog();
+        bool ok = true;
+        for (short x = 0; ok && x < countX; ++x)
+        {
+            for (short y = 0; ok && y < countY; ++y)
+            {
+                char sector[16]{};
+                snprintf(sector, sizeof(sector), "%06lu", static_cast<unsigned long>(x) * 1000UL + y);
+                const auto areaFile = (std::filesystem::path(m_pMapAccessor->GetName()) / sector / "AreaData.txt").string();
+                CAreaAccessor area;
+                ok = area.SaveCollisionData(areaFile.c_str(), file) && !ferror(file);
+                if (!ok)
+                    LogBoxf("[ERROR] Collision export: failed area %s", areaFile.c_str());
+            }
+        }
+        CAreaAccessor::CloseCollisionDataCountMapLog();
 
-	char szFileName[64 + 1];
-	for (short x = 0; x < sTerrainCountX; ++x)
-		for (short y = 0; y < sTerrainCountY; ++y)
-		{
-			DWORD dwID = DWORD (x) * 1000L + DWORD (y);
-			_snprintf (szFileName, 64, "%s\\%06u\\AreaData.txt", m_pMapAccessor->GetName().c_str(), dwID);
-
-			CAreaAccessor AreaAccessor;
-			AreaAccessor.SaveCollisionData (szFileName, File);
-		}
-
-	CAreaAccessor::CloseCollisionDataCountMapLog();
-
-	fclose (File);
-
-	FILE * FileRead = fopen (c_szFileName, "rb");
-
-	if (FileRead)
-	{
-		WORD sTerrainCountXRead, sTerrainCountYRead;
-
-		fread (&dwFourCC, sizeof (DWORD), 1, FileRead);
-		fread (&sTerrainCountXRead, sizeof (WORD), 1, FileRead);
-		fread (&sTerrainCountYRead, sizeof (WORD), 1, FileRead);
-
-		for (DWORD x = 0; x < sTerrainCountXRead; ++x)
-			for (DWORD y = 0; y < sTerrainCountYRead; ++y)
-			{
-				DWORD dwCount;
-				fread (&dwCount, sizeof (DWORD), 1, File);
-
-				if (dwCount)
-				{
-					Tracef (" >>> %d, %d : %d\n", x, y, dwCount);
-				}
-
-				for (DWORD j = 0; j < dwCount; ++j)
-				{
-					BYTE byType;
-					fread (&byType, sizeof (BYTE), 1, File);
-
-					switch (byType)
-					{
-						case COLLISION_TYPE_PLANE:
-						{
-							TPlaneData PlaneData;
-							fread (&PlaneData, sizeof (TPlaneData), 1, FileRead);
-						}
-						break;
-
-						case COLLISION_TYPE_SPHERE:
-						{
-							TSphereData SphereData;
-							fread (&SphereData, sizeof (TSphereData), 1, FileRead);
-						}
-						break;
-
-						case COLLISION_TYPE_CYLINDER:
-						{
-							TCylinderData CylinderData;
-							fread (&CylinderData, sizeof (TCylinderData), 1, FileRead);
-						}
-						break;
-					}
-				}
-			}
-	}
+        if (!ok || !output.Commit())
+        {
+            LogBox("[ERROR] Collision export failed; previous output was not replaced.");
+            return;
+        }
+        // Removed invalid debug readback which read through the closed writer.
+        // Full M2CD semantic readback remains a separate acceptance gate.
+        LogBox("[SUCCESS] Legacy collision file saved.");
+    }
+    catch (const std::exception& e)
+    {
+        LogBoxf("[ERROR] Collision export: %s", e.what());
+    }
 }
 
 void CMapManagerAccessor::SetSelectedAttrFlag (BYTE bFlag)
@@ -1420,7 +1392,7 @@ void CMapManagerAccessor::SaveAtlas()
 			ilBindImage (srcImage);
 
 			ilLoadImage (szFileName);
-			iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+			iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 
 			ILubyte * pData = ilGetData();
 			ILint iImageWidth = ilGetInteger (IL_IMAGE_WIDTH);
@@ -1435,7 +1407,7 @@ void CMapManagerAccessor::SaveAtlas()
 	}
 
 	sprintf (szFileName, "%s_atlas.bmp", m_pMapAccessor->GetName().c_str());
-	iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+	iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 	ilSaveImage (szFileName);
 
 	ilDeleteImages (1, &dstImage);
@@ -1469,7 +1441,7 @@ void CMapManagerAccessor::SaveAtlas()
 			ilBindImage (srcImage);
 
 			ilLoadImage (szFileName);
-			iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+			iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 
 			ILubyte * pData = ilGetData();
 			ILint iImageWidth = ilGetInteger (IL_IMAGE_WIDTH);
@@ -1483,7 +1455,7 @@ void CMapManagerAccessor::SaveAtlas()
 	}
 
 	sprintf (szFileName, "%s_MAI_atlas.bmp", m_pMapAccessor->GetName().c_str());
-	iluFlipImage();	// BMP¥¬ ¿ÃπÃ¡ˆ∞° ∞≈≤Ÿ∑Œ µ«æÓ ¿÷¥Ÿ.
+	iluFlipImage();	// BMPÎäî Ïù¥ÎØ∏ÏßÄÍ∞Ä Í±∞Íæ∏Î°ú ÎêòÏñ¥ ÏûàÎã§.
 	ilSaveImage (szFileName);
 
 	ilDeleteImages (1, &dstImage);
@@ -1581,7 +1553,7 @@ bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 
 		const std::string& strEnvName = m_pMapAccessor->GetEnvironmentDataName();
 
-		// Environment Data ∑ŒµÂ.. (∞¯∆˜¿« ymir work .............. §–_§–)
+		// Environment Data Î°úÎìú.. (Í≥µÌè¨Ïùò ymir work .............. „Ö†_„Ö†)
 		if (0 < strEnvName.length())
 		{
 			this->LoadEnvironmentScript (("d:/ymir work/environment/" + strEnvName).c_str());

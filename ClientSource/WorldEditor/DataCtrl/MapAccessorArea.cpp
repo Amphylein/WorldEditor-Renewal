@@ -3,6 +3,10 @@
 #include "../../EffectLib/EffectManager.h"
 #include "../../GameLib/Property.h"
 #include "MapAccessorOutdoor.h"
+#include <cstring>
+#include <charconv>
+#include <cmath>
+#include <limits>
 
 FILE* CAreaAccessor::ms_LogFile;
 std::set<std::string> CAreaAccessor::ms_NonAttributeObjectSet;
@@ -245,7 +249,7 @@ BOOL CAreaAccessor::SelectObject (float fxStart, float fyStart, float fxEnd, flo
 {
 	BOOL bNeedChange = FALSE;
 
-	// √ﬂ∞°µ» ø¿∫Í¡ß∆Æ »Æ¿Œ
+	// Ï∂îÍ∞ÄÎêú Ïò§Î∏åÏ†ùÌä∏ ÌôïÏù∏
 	for (DWORD i = 0; i < m_ObjectDataVector.size(); ++i)
 	{
 		TObjectData & rObjectData = m_ObjectDataVector[i];
@@ -264,7 +268,7 @@ BOOL CAreaAccessor::SelectObject (float fxStart, float fyStart, float fxEnd, flo
 					}
 	}
 
-	// ¡¶ø‹µ» ø¿∫Í¡ß∆Æ »Æ¿Œ
+	// Ï†úÏô∏Îêú Ïò§Î∏åÏ†ùÌä∏ ÌôïÏù∏
 	std::list<DWORD> kList_iDeletingObjectList;
 	for (TSelectObjectList::iterator itor = m_SelectObjectList.begin(); itor != m_SelectObjectList.end(); ++itor)
 	{
@@ -826,7 +830,38 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 {
 	DWORD dwPlaneCount = 0;
 
-	std::vector<CBaseCollisionInstance* > CollisionInstanceVector;
+    // Snapshot serializable bytes while the temporary owning object is alive.
+    // The old exporter retained raw pointers after deleting a ThingInstance.
+    std::vector<std::vector<unsigned char>> records;
+    const auto snapshot = [&records](CBaseCollisionInstance* instance)
+    {
+        const auto append = [&records](BYTE type, const auto& value)
+        {
+            std::vector<unsigned char> bytes(1 + sizeof(value));
+            bytes[0] = type;
+            memcpy(bytes.data() + 1, &value, sizeof(value));
+            records.push_back(std::move(bytes));
+        };
+        if (auto* sphere = dynamic_cast<CSphereCollisionInstance*>(instance))
+            append(COLLISION_TYPE_SPHERE, sphere->GetAttribute());
+        else if (auto* plane = dynamic_cast<CPlaneCollisionInstance*>(instance))
+            append(COLLISION_TYPE_PLANE, plane->GetAttribute());
+        else if (auto* cylinder = dynamic_cast<CCylinderCollisionInstance*>(instance))
+            append(COLLISION_TYPE_CYLINDER, cylinder->GetAttribute());
+        else
+            return false; // M2CD has no verified encoding for this kind.
+        return true;
+    };
+    const auto parseFloat = [](const std::string& text, float& value)
+    {
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        return result.ec == std::errc{} && result.ptr == text.data() + text.size() && std::isfinite(value);
+    };
+    const auto parseUInt = [](const std::string& text, DWORD& value)
+    {
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        return result.ec == std::errc{} && result.ptr == text.data() + text.size();
+    };
 	Clear();
 
 	CTokenVectorMap stTokenVectorMap;
@@ -849,9 +884,10 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 		return false;
 	}
 
-	const std::string & c_rstrCount = stTokenVectorMap["objectcount"][0];
-
-	DWORD dwCount = atoi (c_rstrCount.c_str());
+    const auto& counts = stTokenVectorMap["objectcount"];
+    DWORD dwCount = 0;
+    if (counts.size() != 1 || !parseUInt(counts[0], dwCount) || dwCount > 1000000)
+        return false;
 
 	m_ObjectDataVector.clear();
 	DWORD dwSize = m_ObjectDataVector.size();
@@ -868,44 +904,38 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 		}
 
 		const CTokenVector & rVector = stTokenVectorMap[szObjectName];
+        if (rVector.size() < 4)
+            return false;
 
-		const std::string & c_rstrxPosition = rVector[0].c_str();
-		const std::string & c_rstryPosition = rVector[1].c_str();
-		const std::string & c_rstrzPosition = rVector[2].c_str();
-		const std::string & c_rstrCRC = rVector[3].c_str();
+        TObjectData ObjectData{};
+        if (!parseFloat(rVector[0], ObjectData.Position.x)
+            || !parseFloat(rVector[1], ObjectData.Position.y)
+            || !parseFloat(rVector[2], ObjectData.Position.z)
+            || !parseUInt(rVector[3], ObjectData.dwCRC))
+            return false;
 
-		TObjectData ObjectData;
-		ObjectData.Position.x = atof (c_rstrxPosition.c_str());
-		ObjectData.Position.y = atof (c_rstryPosition.c_str());
-		ObjectData.Position.z = atof (c_rstrzPosition.c_str());
-		ObjectData.dwCRC = atoi (c_rstrCRC.c_str());
-
-		ObjectData.m_fYaw = ObjectData.m_fPitch = ObjectData.m_fRoll = 0;
-
-		if (rVector.size() > 4)
-		{
-			std::string::size_type s = rVector[4].find ('#');
-			if (s != rVector[4].npos)
-			{
-				ObjectData.m_fYaw = atoi (rVector[4].substr (0, s - 1).c_str());
-				int p = s + 1;
-				s = rVector[4].find ('#', p);
-				ObjectData.m_fPitch = atoi (rVector[4].substr (p, s - 1 - p + 1).c_str());
-				ObjectData.m_fRoll = atoi (rVector[4].substr (s + 1).c_str());
-			}
-			else
-			{
-				ObjectData.m_fYaw = 0.0f;
-				ObjectData.m_fPitch = 0.0f;
-				ObjectData.m_fRoll = atoi (rVector[4].c_str());
-			}
-		}
-
-		ObjectData.m_fHeightBias = 0;
-		if (rVector.size() > 5)
-		{
-			ObjectData.m_fHeightBias = atoi (rVector[5].c_str());
-		}
+        ObjectData.m_fYaw = ObjectData.m_fPitch = ObjectData.m_fRoll = 0;
+        if (rVector.size() > 4)
+        {
+            const auto first = rVector[4].find('#');
+            if (first == std::string::npos)
+            {
+                if (!parseFloat(rVector[4], ObjectData.m_fRoll))
+                    return false;
+            }
+            else
+            {
+                const auto second = rVector[4].find('#', first + 1);
+                if (second == std::string::npos || rVector[4].find('#', second + 1) != std::string::npos
+                    || !parseFloat(rVector[4].substr(0, first), ObjectData.m_fYaw)
+                    || !parseFloat(rVector[4].substr(first + 1, second - first - 1), ObjectData.m_fPitch)
+                    || !parseFloat(rVector[4].substr(second + 1), ObjectData.m_fRoll))
+                    return false;
+            }
+        }
+        ObjectData.m_fHeightBias = 0;
+        if (rVector.size() > 5 && !parseFloat(rVector[5], ObjectData.m_fHeightBias))
+            return false;
 
 		// If data is not inside property, then delete it.
 		CProperty * pProperty;
@@ -966,7 +996,7 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 
 				CSpeedTreeWrapper * pMainTree;
 
-				// Main Tree ∞° µÓ∑œµ«æÓ ¿÷¡ˆ æ ¿∏∏È µÓ∑œ Ω√≈≤¥Ÿ.
+				// Main Tree Í∞Ä Îì±Î°ùÎêòÏñ¥ ÏûàÏßÄ ÏïäÏúºÎ©¥ Îì±Î°ù ÏãúÌÇ®Îã§.
 				if (!CSpeedTreeForestDirectX9::Instance().GetMainTree (c_pObjectData->dwCRC, &pMainTree, c_szTreeName))
 				{
 					TraceError ("Cannot get main tree from forest (filename: %s)", c_szTreeName);
@@ -977,6 +1007,11 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 
 				// Make Tree Instance
 				pObjectInstance->pTree = pMainTree->MakeInstance();
+                if (!pObjectInstance->pTree)
+                {
+                    delete pObjectInstance;
+                    return false;
+                }
 				pObjectInstance->pTree->SetPosition (c_pObjectData->Position.x,
 													 c_pObjectData->Position.y,
 													 c_pObjectData->Position.z + c_pObjectData->m_fHeightBias);
@@ -984,16 +1019,22 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 				pObjectInstance->pTree->UpdateCollisionData();
 				for (DWORD i = 0; i < pObjectInstance->pTree->GetCollisionInstanceCount(); i++)
 				{
-					// √Êµπ¿Ã 2∞≥ ¿ÃªÛ¿Œ ≥™π´¿« ∞ÊøÏ Sphere √Êµπ¿∫ ¡¶ø‹«—¥Ÿ.
+					// Ï∂©ÎèåÏù¥ 2Í∞ú Ïù¥ÏÉÅÏù∏ ÎÇòÎ¨¥Ïùò Í≤ΩÏö∞ Sphere Ï∂©ÎèåÏùÄ Ï†úÏô∏ÌïúÎã§.
 					if (pObjectInstance->pTree->GetCollisionInstanceCount() >= 2)
 						if (dynamic_cast<CSphereCollisionInstance*> (pObjectInstance->pTree->GetCollisionInstanceData (i)))
 						{
 							continue;
 						}
 
-					CollisionInstanceVector.push_back (pObjectInstance->pTree->GetCollisionInstanceData (i));
+					    if (!snapshot(pObjectInstance->pTree->GetCollisionInstanceData(i)))
+                    {
+                        pMainTree->DeleteInstance(pObjectInstance->pTree);
+                        delete pObjectInstance;
+                        return false;
+                    }
 				}
 
+				pMainTree->DeleteInstance(pObjectInstance->pTree);
 				delete pObjectInstance;
 
 				break;
@@ -1022,7 +1063,9 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 				matWorld = matRotation * matTranslation;
 
 				CAttributeData * pAttributeData = (CAttributeData*)CResourceManager::Instance().GetResourcePointer (strAttributeFileName.c_str());
-				pAttributeData->AddReference();
+				if (!pAttributeData)
+                    return false;
+                pAttributeData->AddReference();
 				CGraphicThingInstance * pThingInstance = new CGraphicThingInstance;
 				const CStaticCollisionDataVector & v = pAttributeData->GetCollisionDataVector();
 				CStaticCollisionDataVector::const_iterator it;
@@ -1034,11 +1077,17 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 
 				for (DWORD i = 0; i < pThingInstance->GetCollisionInstanceCount(); i++)
 				{
-					CollisionInstanceVector.push_back (pThingInstance->GetCollisionInstanceData (i));
+                    if (!snapshot(pThingInstance->GetCollisionInstanceData(i)))
+                    {
+                        delete pThingInstance;
+                        pAttributeData->Release();
+                        return false;
+                    }
 				}
 
-				pAttributeData->Release();
-				delete pThingInstance;
+                const auto sourceCollisionCount = pAttributeData->GetCollisionDataVector().size();
+                delete pThingInstance;
+                pAttributeData->Release();
 
 				/////
 
@@ -1055,7 +1104,7 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 				{
 					TCollisionDataCounter col;
 					col.stName = strAttributeFileName.c_str();
-					col.count = pAttributeData->GetCollisionDataVector().size();
+					col.count = sourceCollisionCount;
 					ms_CollisionDataCountVec.push_back (col);
 				}
 
@@ -1065,32 +1114,16 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 	}
 
 	/////
-	BYTE byCollisionDataType;
-	DWORD dwCollisionDataCount = CollisionInstanceVector.size();//GetPlaneCount() + GetCylinderCount();
-	fwrite (&dwCollisionDataCount, 1, sizeof (DWORD), SavingFile);
-
-	for (DWORD iData = 0; iData < dwCollisionDataCount; iData++)
-	{
-		CBaseCollisionInstance * pBase = CollisionInstanceVector[iData];
-		if (CSphereCollisionInstance * pSphere = dynamic_cast<CSphereCollisionInstance*> (pBase))
-		{
-			byCollisionDataType = COLLISION_TYPE_SPHERE;
-			fwrite (&byCollisionDataType, 1, sizeof (BYTE), SavingFile);
-			fwrite (&pSphere->GetAttribute(), 1, sizeof (TSphereData), SavingFile);
-		}
-		else if (CPlaneCollisionInstance * pPlane = dynamic_cast<CPlaneCollisionInstance*> (pBase))
-		{
-			byCollisionDataType = COLLISION_TYPE_PLANE;
-			fwrite (&byCollisionDataType, 1, sizeof (BYTE), SavingFile);
-			fwrite (&pPlane->GetAttribute(), 1, sizeof (TPlaneData), SavingFile);
-		}
-		else if (CCylinderCollisionInstance * pCylinder = dynamic_cast<CCylinderCollisionInstance*> (pBase))
-		{
-			byCollisionDataType = COLLISION_TYPE_CYLINDER;
-			fwrite (&byCollisionDataType, 1, sizeof (BYTE), SavingFile);
-			fwrite (&pCylinder->GetAttribute(), 1, sizeof (TCylinderData), SavingFile);
-		}
-	}
+    if (!SavingFile || records.size() > (std::numeric_limits<DWORD>::max)())
+        return false;
+    const DWORD count = static_cast<DWORD>(records.size());
+    if (fwrite(&count, sizeof(count), 1, SavingFile) != 1)
+        return false;
+    for (const auto& record : records)
+        if (fwrite(record.data(), 1, record.size(), SavingFile) != record.size())
+            return false;
+    if (ferror(SavingFile))
+        return false;
 	return true;
 }
 
@@ -1250,7 +1283,7 @@ void CAreaAccessor::__RefreshSelectedInfo()
 		}
 		else
 		{
-			const char* c_szObjectName = _getf ("∫πºˆ ø¿∫Í¡ß∆Æ");
+			const char* c_szObjectName = _getf ("Î≥µÏàò Ïò§Î∏åÏ†ùÌä∏");
 			pMapAccessor->SetSelectedObjectName (c_szObjectName);
 		}
 
@@ -1295,7 +1328,7 @@ void CAreaAccessor::__RefreshSelectedInfo()
 	}
 }
 
-// ∞°¿Â ∏∂¡ˆ∏∑ø° º±≈√«— ø¿∫Í¡ß∆Æ¿« ¡§∫∏(¿ßƒ°, »∏¿¸ µÓ..)∏¶ ∏Æ≈œ
+// Í∞ÄÏû• ÎßàÏßÄÎßâÏóê ÏÑ†ÌÉùÌïú Ïò§Î∏åÏ†ùÌä∏Ïùò Ï†ïÎ≥¥(ÏúÑÏπò, ÌöåÏ†Ñ Îì±..)Î•º Î¶¨ÌÑ¥
 const CArea::TObjectData* CAreaAccessor::GetLastSelectedObjectData() const
 {
 	if (m_SelectObjectList.empty())
@@ -1373,6 +1406,8 @@ void CAreaAccessor::__RefreshObjectPosition (float fx, float fy, float fz)
 // Log
 void CAreaAccessor::OpenCollisionDataCountMapLog()
 {
+	ms_NonAttributeObjectSet.clear();
+	ms_CollisionDataCountVec.clear();
 	ms_LogFile = fopen ("MapDataLog.txt", "w");
 }
 
@@ -1383,6 +1418,8 @@ static bool CountCompare (const CAreaAccessor::TCollisionDataCounter & lhs, cons
 
 void CAreaAccessor::CloseCollisionDataCountMapLog()
 {
+    if (!ms_LogFile)
+        return;
 	fprintf (ms_LogFile, " << Collision Count List >>\n");
 	std::ranges::sort (ms_CollisionDataCountVec, CountCompare);
 	std::ranges::for_each (ms_CollisionDataCountVec, PrintCounter);
@@ -1395,6 +1432,7 @@ void CAreaAccessor::CloseCollisionDataCountMapLog()
 		fprintf (ms_LogFile, "%s\n", (*itor).c_str());
 	}
 	fclose (ms_LogFile);
+    ms_LogFile = nullptr;
 }
 // Log
 //////////
