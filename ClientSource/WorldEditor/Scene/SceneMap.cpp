@@ -50,7 +50,10 @@ void CSceneMap::OnUpdate()
 	//	CCullingManager::Instance().Update();
 
 	CEffectManager::Instance().Update();
-    if (m_physicsBridge.Ready() && m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration()) m_physicsBridge.Reset();
+    if (m_physicsBridge.Ready() && m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration()) {
+        StopPlaytest(false);m_physicsBridge.Reset();
+    }
+    UpdatePlaytest();
 	if (!m_pMapManagerAccessor->IsMapReady())
 	{
 		return;
@@ -61,7 +64,7 @@ void CSceneMap::OnUpdate()
 	m_CursorRenderer.SetCenterPosition (pv3Position);
 	m_CursorRenderer.SetCursorPosition (m_vecMouseMapIntersectPosition);
 
-	m_pMapManagerAccessor->UpdateEditing();
+	if(!m_playActive)m_pMapManagerAccessor->UpdateEditing();
 	m_pMapManagerAccessor->UpdateMap (pv3Position.x, pv3Position.y, pv3Position.z);
 	m_pMapManagerAccessor->UpdateAroundAmbience (pv3Position.x, -pv3Position.y, pv3Position.z);
 
@@ -266,7 +269,7 @@ void CSceneMap::OnRender (BOOL bClear)
 	CEffectManager::Instance().Render();
 
 	//////////////////////////////////////
-	switch (m_iEditingMode)
+	if(!m_playActive) switch (m_iEditingMode)
 	{
 		case EDITING_MODE_TERRAIN:
 		case EDITING_MODE_ATTRIBUTE:
@@ -280,8 +283,8 @@ void CSceneMap::OnRender (BOOL bClear)
 	}
 
 	SetColorOperation();
-	OnRenderCenterCursor();
-	RenderSelectedObject();
+	if(m_playActive)RenderPlaytest();
+	else { OnRenderCenterCursor(); RenderSelectedObject(); }
 
 	static bool s_bSnow = FALSE;
 	if (!s_bSnow)
@@ -940,10 +943,106 @@ void CSceneMap::OnRenderMapBoundGrid()
 
 void CSceneMap::OnRenderCharacter()
 {
+    if(m_playActive)return;
 	D3DXVECTOR3 pv3Position = ms_Camera->GetTarget();
 
 	SetDiffuseOperation();
 	RenderBackGroundCharacter (pv3Position.x, pv3Position.y, pv3Position.z - 100.0f);
+}
+
+// W8: editor-local ground controller; no map mutations or legacy height snap.
+void CSceneMap::StartPlaytest()
+{
+    if (m_playActive || !m_pMapManagerAccessor || !m_pMapManagerAccessor->IsMapReady() ||
+        !m_pMapManagerAccessor->IsAbsoluteObjectZ() || !m_physicsBridge.PlayAvailable() ||
+        m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
+    { LogBox("[ERROR] Playtest requires a current Jolt scene and W8 bridge DLL."); return; }
+    auto* frame=static_cast<CMainFrame*>(AfxGetMainWnd());
+    auto* view=frame?frame->GetActiveView():nullptr;
+    if(!view||::GetCapture()!=nullptr) return;
+    const auto target=ms_Camera->GetTarget();
+    const float origin[]={target.x,-target.y,target.z+250.0f};
+    const float delta[]={0,0,-2000.0f};
+    if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
+    { LogBox("[ERROR] No clear, walkable spawn near the camera target. Move the camera to open ground."); return; }
+    m_playOldEye=ms_Camera->GetEye();m_playOldTarget=target;m_playOldUp=ms_Camera->GetUp();
+    m_playActive=true;m_playTick=GetTickCount64();m_playAccumulator=0;
+    view->SetFocus();
+    FollowPlaytestCamera();
+}
+void CSceneMap::StopPlaytest(bool restoreCamera)
+{
+    if(!m_playActive)return;
+    m_playActive=false;m_playAccumulator=0;
+    if(restoreCamera&&ms_Camera){
+        ms_Camera->SetViewParams(m_playOldEye,m_playOldTarget,m_playOldUp);
+        UpdateViewMatrix();
+    }
+}
+void CSceneMap::FollowPlaytestCamera()
+{
+    const D3DXVECTOR3 target(m_playState.x,-m_playState.y,m_playState.z+20.0f);
+    const D3DXVECTOR3 eye(target.x,target.y+650.0f,target.z+300.0f);
+    ms_Camera->SetViewParams(eye,target,D3DXVECTOR3(0,0,1));
+    UpdateViewMatrix();
+}
+void CSceneMap::UpdatePlaytest()
+{
+    if(!m_playActive)return;
+    if(!m_pMapManagerAccessor->IsMapReady()||!m_physicsBridge.PlayAvailable()||
+       m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
+    { StopPlaytest(false); return; }
+    auto* frame=static_cast<CMainFrame*>(AfxGetMainWnd());
+    auto* view=frame?frame->GetActiveView():nullptr;
+    const auto now=GetTickCount64();
+    const float dt=(std::min)(0.1f,static_cast<float>(now-m_playTick)*0.001f);
+    m_playTick=now;
+    if(!view||::GetFocus()!=view->GetSafeHwnd()||
+       ::GetForegroundWindow()!=::GetAncestor(view->GetSafeHwnd(),GA_ROOT))
+    {m_playAccumulator=0;return;}
+    auto key=[](int k){return (::GetAsyncKeyState(k)&0x8000)!=0;};
+    if(key(VK_ESCAPE)){StopPlaytest();return;}
+    float x=float(key('D')||key(VK_RIGHT))-float(key('A')||key(VK_LEFT));
+    float y=float(key('W')||key(VK_UP))-float(key('S')||key(VK_DOWN));
+    const float len=std::hypot(x,y);
+    const float speed=key(VK_SHIFT)?400.0f:200.0f;
+    if(len>0){x*=speed/len;y*=speed/len;}
+    m_playAccumulator=(std::min)(m_playAccumulator+dt,0.1f);
+    constexpr float step=1.0f/60.0f;
+    while(m_playAccumulator>=step){
+        if(!m_physicsBridge.PlayStep(x,y,step,m_playState)){
+            StopPlaytest();LogBox("[ERROR] Jolt playtest step failed.");return;
+        }
+        m_playAccumulator-=step;
+    }
+    FollowPlaytestCamera();
+}
+void CSceneMap::RenderPlaytest()
+{
+    if(!m_playActive)return;
+    const float x=m_playState.x,y=-m_playState.y,z=m_playState.z;
+    const float r=m_playState.radius,h=m_playState.halfHeight;
+    STATEMANAGER.SetTransform(D3DTS_WORLD,&GetIdentityMatrix());
+    SetColorOperation();
+    STATEMANAGER.SaveRenderState(D3DRS_ZENABLE,TRUE);
+    STATEMANAGER.SaveRenderState(D3DRS_LIGHTING,FALSE);
+    STATEMANAGER.SaveRenderState(D3DRS_FOGENABLE,FALSE);
+    SetDiffuseColor(0.25f,1.0f,0.45f);
+    RenderCircle3d(x,y,z-h,r,24);RenderCircle3d(x,y,z+h,r,24);
+    for(int i=0;i<8;++i){
+        const float a=6.28318530718f*float(i)/8.0f;
+        const float dx=r*std::cos(a),dy=r*std::sin(a);
+        RenderLine3d(x+dx,y+dy,z-h,x+dx,y+dy,z+h);
+        for(int j=0;j<8;++j){
+            const float p=1.57079632679f*float(j)/8.0f,q=1.57079632679f*float(j+1)/8.0f;
+            for(float sign:{-1.0f,1.0f})
+                RenderLine3d(x+dx*std::cos(p),y+dy*std::cos(p),z+sign*(h+r*std::sin(p)),
+                             x+dx*std::cos(q),y+dy*std::cos(q),z+sign*(h+r*std::sin(q)));
+        }
+    }
+    STATEMANAGER.RestoreRenderState(D3DRS_FOGENABLE);
+    STATEMANAGER.RestoreRenderState(D3DRS_LIGHTING);
+    STATEMANAGER.RestoreRenderState(D3DRS_ZENABLE);
 }
 
 void CSceneMap::CompileCurrentMap()

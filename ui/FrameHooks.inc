@@ -23,6 +23,14 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
     if(!doc)return;
     auto* map=doc->GetMapManagerAccessor();auto* scene=doc->GetSceneMap();
     const bool ready=map&&map->IsMapReady();
+    if(scene && scene->PlaytestActive()) {
+        if(command==PlayStop)scene->StopPlaytest();
+        return;
+    }
+    if(command==PlayStart) {
+        if(ready&&doc->GetActiveMode()==ID_VIEW_MAP)scene->StartPlaytest();
+        return;
+    }
     auto showMapPage=[&](UINT id) {
         doc->SetActiveMode(ID_VIEW_MAP);
         ShowControlBar(&m_wndMapCtrlBar,TRUE,FALSE);
@@ -33,6 +41,8 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
             m_wndMapCtrlBar.m_pageTab.CheckDlgButton(n,n==id?BST_CHECKED:BST_UNCHECKED);
         UpdateMapControlBar();
     };
+    // File and placement actions may use hidden legacy handlers without leaving their bar visible.
+    auto hideMapPage=[&](){ if(AmphyUI::Enabled())ShowControlBar(&m_wndMapCtrlBar,FALSE,FALSE); };
     auto fileAction=[&](UINT id) {
         auto& page=m_wndMapCtrlBar.m_pageFile;
         auto* button=page.GetDlgItem(id);
@@ -55,10 +65,10 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
             }
             return;
         }
-        case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);return;
-        case OpenMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_LOAD);return;
+        case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);hideMapPage();return;
+        case OpenMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_LOAD);hideMapPage();return;
         case SaveMap:if(ready)fileAction(IDC_MAP_FILE_SAVE);return;
-        case MapMode:showMapPage(IDC_MAP_TAB_FILE);return;
+        case MapMode:showMapPage(IDC_MAP_TAB_FILE);hideMapPage();return;
         case ObjectMode:case EffectMode:case FlyMode:
             SendMessage(WM_COMMAND,command==ObjectMode?ID_VIEW_OBJECT:command==EffectMode?ID_VIEW_EFFECT:ID_VIEW_FLY);return;
         case LegacyPanel:{
@@ -100,6 +110,6 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
                 map->SetBrushType(modes[value]);
             }break;
         }
-        case ChooseAsset:showMapPage(IDC_MAP_TAB_OBJECT);scene->ChangeCursor(static_cast<DWORD>(value));break;
+        case ChooseAsset:showMapPage(IDC_MAP_TAB_OBJECT);scene->ChangeCursor(static_cast<DWORD>(value));hideMapPage();break;
     }
 }

@@ -5,6 +5,16 @@ namespace AmphyEditor
 {
 constexpr std::uint32_t PhysicsBridgeVersion=3;
 struct PhysicsRayHit { float x,y,z,nx,ny,nz; };
+// Optional additive ABI-3 exports; no C++ objects cross the DLL boundary.
+enum PlayFlags : std::uint32_t { PlayGrounded=1, PlayBlocked=2, PlaySlide=4,
+    PlayStepUp=8, PlayDropRejected=16, PlayCeiling=32 };
+struct PhysicsPlayState {
+    float x,y,z,nx,ny,nz,radius,halfHeight,skin;
+    std::uint32_t flags;
+};
+static_assert(sizeof(PhysicsPlayState)==40);
+using BridgePlayStartFn=int(*)(void*,const float*,const float*,PhysicsPlayState*);
+using BridgePlayStepFn=int(*)(void*,float,float,float,PhysicsPlayState*);
 using BridgeVersionFn=std::uint32_t(*)();
 using BridgeOpenFn=void*(*)(const wchar_t*,const char*,char*,std::uint32_t);
 using BridgeOpenVerifiedFn=void*(*)(const wchar_t*,const wchar_t*,char*,std::uint32_t);

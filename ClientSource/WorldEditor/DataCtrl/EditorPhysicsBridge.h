@@ -37,6 +37,8 @@ public:
         m_close = reinterpret_cast<BridgeCloseFn>(GetProcAddress(m_module,"AmphyEditorBridgeClose"));
         m_ray = reinterpret_cast<BridgeRayFn>(GetProcAddress(m_module,"AmphyEditorBridgeRay"));
         m_add = reinterpret_cast<BridgeAddFn>(GetProcAddress(m_module,"AmphyEditorBridgeAdd"));
+        m_playStart = reinterpret_cast<BridgePlayStartFn>(GetProcAddress(m_module,"AmphyEditorBridgePlayStart"));
+        m_playStep = reinterpret_cast<BridgePlayStepFn>(GetProcAddress(m_module,"AmphyEditorBridgePlayStep"));
         if (!version || !open || !verified || !m_close || !m_ray || !m_add || version()!=PhysicsBridgeVersion)
         {
             error = "Incompatible physics bridge.";
@@ -64,11 +66,16 @@ public:
     void Reset() noexcept
     {
         if (m_handle && m_close) m_close(m_handle);
-        m_handle=nullptr;m_close=nullptr;m_ray=nullptr;m_add=nullptr;
+        m_handle=nullptr;m_close=nullptr;m_ray=nullptr;m_add=nullptr;m_playStart=nullptr;m_playStep=nullptr;
         if (m_module) FreeLibrary(m_module);
         m_module=nullptr;
     }
     bool Ready() const noexcept { return m_handle!=nullptr; }
+    bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
+    bool PlayStart(const float* origin,const float* delta,PhysicsPlayState& state) const noexcept
+    { return PlayAvailable() && m_playStart(m_handle,origin,delta,&state)==1; }
+    bool PlayStep(float vx,float vy,float dt,PhysicsPlayState& state) const noexcept
+    { return PlayAvailable() && m_playStep(m_handle,vx,vy,dt,&state)==1; }
     int Ray(const float* origin,const float* direction,PhysicsRayHit& result) const noexcept
     {
         return Ready() && m_ray ? m_ray(m_handle,origin,direction,&result) : -1;
@@ -91,5 +98,7 @@ private:
     BridgeCloseFn m_close=nullptr;
     BridgeRayFn m_ray=nullptr;
     BridgeAddFn m_add=nullptr;
+    BridgePlayStartFn m_playStart=nullptr;
+    BridgePlayStepFn m_playStep=nullptr;
 };
 }

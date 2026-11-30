@@ -10,7 +10,7 @@ namespace AmphyUI {
 constexpr UINT CommandMessage=WM_APP+0x3a1;
 enum Command : WPARAM { Toggle=1, NewMap, OpenMap, SaveMap, Undo, Redo, MapMode, ObjectMode, EffectMode, FlyMode,
     LegacyPanel, MapFile, Terrain, Properties, Environment, Attributes, Compile, LoadPhysics, LoadOverlay, ClearOverlay,
-    Collision, PatchGrid, Wireframe, BrushSize, BrushSizeY, BrushStrength, BrushShape, BrushType, ChooseAsset, Chrome };
+    Collision, PatchGrid, Wireframe, BrushSize, BrushSizeY, BrushStrength, BrushShape, BrushType, ChooseAsset, Chrome, PlayStart, PlayStop };
 struct Asset { DWORD crc; std::string name; };
 bool Enabled();
 bool Ready();

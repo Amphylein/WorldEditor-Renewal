@@ -40,6 +40,11 @@ class CSceneMap : public CSceneBase
 		void SetEditingMode (int iMode);
 
 		void RefreshArea();
+        bool PlaytestActive() const { return m_playActive; }
+        bool PlaytestAvailable() const { return m_physicsBridge.PlayAvailable(); }
+        const AmphyEditor::PhysicsPlayState& PlaytestState() const { return m_playState; }
+        void StartPlaytest();
+        void StopPlaytest(bool restoreCamera=true);
 
 		/////////////////////////////////////////////////////////////////
 		// Set Cursor
@@ -179,6 +184,14 @@ class CSceneMap : public CSceneBase
         void LoadPhysicsSnapshot();
         void CompileCurrentMap();
         void PlacePhysicsObject();
+        bool m_playActive=false;
+        AmphyEditor::PhysicsPlayState m_playState{};
+        ULONGLONG m_playTick=0;
+        float m_playAccumulator=0.0f;
+        D3DXVECTOR3 m_playOldEye{},m_playOldTarget{},m_playOldUp{};
+        void UpdatePlaytest();
+        void RenderPlaytest();
+        void FollowPlaytestCamera();
         AmphyEditor::PhysicsBridge m_physicsBridge;
         unsigned long long m_physicsGeneration = 0;
         AmphyEditor::CollisionOverlay m_collisionOverlay;

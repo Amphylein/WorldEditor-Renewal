@@ -1,6 +1,7 @@
 // GPL-3.0. Local DLL; all allocations/destruction remain in this module.
 #include "../ClientSource/WorldEditor/DataCtrl/EditorPhysicsAbi.h"
 #include "M2Physics/PhysicsFacade.h"
+#include "M2Physics/GroundCharacterController.h"
 #include "MapInputs.h"
 #include <fstream>
 #include <algorithm>
@@ -22,6 +23,8 @@ struct State {
  A::Scene scene;
  std::unordered_map<std::string,std::uint32_t> addedAssets;
  std::thread::id owner=std::this_thread::get_id();
+ CharacterState player{};
+ bool playing=false;
 };
 void message(char* out,std::uint32_t size,const char* text) noexcept {
  if(!out||!size)return;
@@ -137,6 +140,53 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeRay(void* handle,const flo
  }catch(...){return -1;}
 }
 
+
+namespace {
+void playOutput(const CharacterState& s,const CharacterProfile& p,std::uint32_t flags,PhysicsPlayState& out) {
+ out={s.positionCm.x,s.positionCm.y,s.positionCm.z,s.groundNormal.x,s.groundNormal.y,s.groundNormal.z,
+      p.radiusCm,p.cylinderHalfHeightCm,p.skinWidthCm,flags|(s.grounded?PlayGrounded:0u)};
+}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,const float* start,const float* delta,PhysicsPlayState* out) noexcept {
+ try {
+  auto* s=static_cast<State*>(handle);
+  if(!s||!start||!delta||!out||s->owner!=std::this_thread::get_id())return 0;
+  s->playing=false;
+  const auto* world=s->facade->GetReadyWorld();
+  const Vec3 origin{start[0],start[1],start[2]},direction{delta[0],delta[1],delta[2]};
+  if(!world||!finite(origin)||!finite(direction)||std::hypot(direction.x,direction.y,direction.z)>100000.0f)return 0;
+  const auto profile=PlayerCharacterProfile();
+  const auto hit=world->RayCast(origin,direction,QueryMask::Ground);
+  if(!hit.hit||!finite(hit.position)||!finite(hit.normal)||
+     hit.normal.z<std::cos(profile.maxSlopeDegrees*3.14159265358979323846f/180.0f))return 0;
+  const Vec3 center{hit.position.x,hit.position.y,hit.position.z+profile.cylinderHalfHeightCm+profile.radiusCm+profile.skinWidthCm};
+  if(world->CapsuleOverlaps(center,profile.cylinderHalfHeightCm,profile.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return 0;
+  s->player={center,true,hit.normal};s->playing=true;
+  playOutput(s->player,profile,0,*out);return 1;
+ }catch(...){return 0;}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,float vx,float vy,float dt,PhysicsPlayState* out) noexcept {
+ try {
+  auto* s=static_cast<State*>(handle);
+  if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id()||
+     !std::isfinite(vx)||!std::isfinite(vy)||!std::isfinite(dt)||
+     dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f)return 0;
+  const auto* world=s->facade->GetReadyWorld();if(!world)return 0;
+  const auto profile=PlayerCharacterProfile();
+  GroundCharacterController controller(*world,profile);
+  const auto result=controller.SimulateVelocity(s->player,{vx,vy,0},dt);
+  if(!finite(result.state.positionCm)||!finite(result.state.groundNormal)){s->playing=false;return 0;}
+  s->player=result.state;
+  std::uint32_t flags=0;
+  if(result.blocked)flags|=PlayBlocked;
+  if(result.wallSlide)flags|=PlaySlide;
+  if(result.steppedUp)flags|=PlayStepUp;
+  if(result.dropRejected)flags|=PlayDropRejected;
+  if(result.ceilingContact)flags|=PlayCeiling;
+  playOutput(s->player,profile,flags,*out);return 1;
+ }catch(...){return 0;}
+}
+
 extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wchar_t* path,std::uint32_t cell,
  const float* p,const float* q,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
  try{
@@ -174,6 +224,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wch
   A::Scene checked;A::FileInfo checkedFile;
   if(!A::Read(bytes,checked,&checkedFile,&error,limits))throw std::runtime_error(error);
   auto replacement=activate(checked,checkedFile);
+  state->playing=false;
   state->facade.swap(replacement);
   state->scene=std::move(checked);state->addedAssets=std::move(cache);
   message(diagnostic,diagnosticSize,"");return 1;

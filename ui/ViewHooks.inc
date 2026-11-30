@@ -2,6 +2,20 @@
 // Modern UI commands run after the scene has been presented.
 LRESULT CWorldEditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if(m_bInitialized) {
+        auto* doc=GetDocument();
+        auto* scene=doc?doc->GetSceneMap():nullptr;
+        if(scene&&scene->PlaytestActive()) {
+            if(message==AmphyUI::CommandMessage){
+                if(wParam==AmphyUI::PlayStop)scene->StopPlaytest();
+                return 0;
+            }
+            if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){scene->StopPlaytest();return 0;}
+            if((message>=WM_KEYFIRST&&message<=WM_KEYLAST)||(message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)){
+                AmphyUI::HandleMessage(GetSafeHwnd(),message,wParam,lParam);return 0;
+            }
+        }
+    }
     if (message==AmphyUI::CommandMessage && m_bInitialized) {
         if (wParam==AmphyUI::Toggle) { if (::GetCapture()!=GetSafeHwnd() && AmphyUI::CanToggle()) { AmphyUI::ToggleEnabled(); if(auto* f=static_cast<CMainFrame*>(AfxGetMainWnd()))f->ModernExecute(AmphyUI::Chrome,AmphyUI::Enabled()?1:0); } }
         else if (auto* frame=static_cast<CMainFrame*>(AfxGetMainWnd())) frame->ModernExecute(wParam,lParam);
@@ -16,6 +30,13 @@ LRESULT CWorldEditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 }
 BOOL CWorldEditorView::PreTranslateMessage(MSG* pMsg)
 {
+    if(m_bInitialized&&pMsg->message>=WM_KEYFIRST&&pMsg->message<=WM_KEYLAST) {
+        auto* doc=GetDocument();
+        if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive()) {
+            if(pMsg->message==WM_KEYDOWN&&pMsg->wParam==VK_ESCAPE)doc->GetSceneMap()->StopPlaytest();
+            return TRUE;
+        }
+    }
     if (pMsg->hwnd==GetSafeHwnd() && pMsg->message>=WM_KEYFIRST && pMsg->message<=WM_KEYLAST &&
         AmphyUI::CaptureKeyboard() && pMsg->wParam!=VK_F12) {
         ::TranslateMessage(pMsg);::DispatchMessage(pMsg);return TRUE;

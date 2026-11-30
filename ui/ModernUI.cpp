@@ -194,7 +194,23 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
     auto* map=doc.GetMapManagerAccessor();auto* scene=doc.GetSceneMap();
     const bool ready=map&&map->IsMapReady();
     const bool inMap=doc.GetActiveMode()==ID_VIEW_MAP;
-    panelRects.clear();toolbar(ready);layout();
+    const bool playing=inMap&&scene->PlaytestActive();
+    panelRects.clear();
+    if(!playing)toolbar(ready);
+    layout();
+    if(playing) {
+        if(ImGui::Begin("Playtest")) {
+            panelRect();const auto& p=scene->PlaytestState();
+            ImGui::TextColored(ImVec4(.4f,.9f,.6f,1),"Jolt ground controller active");
+            ImGui::Text("Position %.1f / %.1f / %.1f cm",p.x,p.y,p.z);
+            ImGui::Text("Capsule radius %.1f, height %.1f cm",p.radius,2*(p.radius+p.halfHeight));
+            ImGui::Text("Grounded %s | Blocked %s",(p.flags&AmphyEditor::PlayGrounded)?"yes":"no",(p.flags&AmphyEditor::PlayBlocked)?"yes":"no");
+            ImGui::Text("Step %s | Slide %s | Drop rejected %s",(p.flags&AmphyEditor::PlayStepUp)?"yes":"no",(p.flags&AmphyEditor::PlaySlide)?"yes":"no",(p.flags&AmphyEditor::PlayDropRejected)?"yes":"no");
+            ImGui::TextWrapped("WASD / arrows, Shift sprint, Esc stop. Map editing disabled.");
+            button("Stop playtest",PlayStop);
+        } ImGui::End();
+        ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());return;
+    }
     if(ImGui::Begin("Workspace")) {
         panelRect();
         ImGui::TextColored(ImVec4(.48f,.72f,1,1),"WORLD EDITOR");
@@ -259,6 +275,8 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::Text("%s",map->IsAbsoluteObjectZ()?"Absolute-Z map":"Legacy terrain-relative map");
             ImGui::TextColored(scene->ModernPhysicsReady()?ImVec4(.44f,.83f,.56f,1):ImVec4(.91f,.68f,.36f,1),
                 "%s",scene->ModernPhysicsReady()?"Jolt scene current":"Jolt scene not loaded / stale");
+            button("Start Jolt playtest",PlayStart,inMap&&map->IsAbsoluteObjectZ()&&scene->ModernPhysicsReady()&&scene->PlaytestAvailable());
+            if(!scene->PlaytestAvailable())ImGui::TextDisabled("Load the new W8 bridge DLL");
             button("Toggle collision display",Collision,inMap);
             button("Toggle patch grid",PatchGrid,inMap);
             button("Toggle wireframe",Wireframe,inMap);

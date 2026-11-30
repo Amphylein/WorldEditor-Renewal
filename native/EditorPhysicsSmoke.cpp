@@ -74,8 +74,19 @@ void live(const fs::path& dll){
  check(!b.Open(dll,map,"wrong_map",error)&&!b.Ready(),"Wrong map accepted");
  checkStatus(b.Open(dll,map,"smoke_map",error),"Open failed",error);
  hit(b,1250,1150,600,0);
+ check(b.PlayAvailable(),"W8 exports missing");
+ PhysicsPlayState player{};
+ const float spawn[]={1000,1000,500},down[]={0,0,-1000};
+ check(b.PlayStart(spawn,down,player),"Play spawn rejected");
+ check((player.flags&PlayGrounded)!=0&&std::abs(player.z-player.radius-player.halfHeight-player.skin)<0.3f,"Spawn center incorrect");
+ const auto startX=player.x;
+ for(int i=0;i<60;++i)check(b.PlayStep(200,0,1.0f/60.0f,player),"Play step failed");
+ check(player.x>startX+190&&player.x<startX+210,"Play movement wrong");
+ check(!b.PlayStep(10000,0,1.0f/60.0f,player),"Oversized velocity accepted");
+ check(!b.PlayStep(1,0,0.5f,player),"Oversized elapsed time accepted");
  const float h=std::sqrt(0.5f),q[]={0,0,h,h},p[]={1000,1000,100};
  checkStatus(b.Add(asset,1,p,q,error),"First Add failed",error);
+ check(!b.PlayStep(200,0,1.0f/60.0f,player),"Play state survived world replacement");
  hit(b,1250,1150,600,180); // mirrored/rotated triangle, blocker above ignored
  hit(b,750,1150,600,0); // wrong handedness would hit here
  hit(b,1250,1150,160,0); // lower storey still available

@@ -1,0 +1,36 @@
+# W8 first interactive ground playtest
+
+Source candidate, native Windows acceptance pending. Uses the actual shared
+GroundCharacterController and PlayerCharacterProfile from local AC_work.
+No independent physics implementation. Optional additive ABI-3 exports:
+PlayStart and PlayStep. Older ABI-3 DLLs still support placement but not
+playtest. The test character is a visible exact-size wire capsule (no GR2
+animation yet), fixed-follow camera, WASD/arrows, Shift, Escape. Spawn
+near the current camera target using an upward-facing ground ray. Reject
+overlap and stale scene; bounded 60 Hz simulation; stop on generation
+change. No map modifications from play controls. No jumping/gravity beyond
+the shared ground controller; drop rejection follows game controller.
+No server parity claim. Scene-wide authoring lock/legacy accelerator audit,
+camera collision, animated avatar, orbit, play spawn picking, multi-monitor
+asset preview and full legacy dialog replacement remain open.
+
+UI increment: hide old map bar after modern New/Open/Map/ChooseAsset actions.
+Existing specialist panels remain available deliberately.
+
+Build from current UI checkout and local AC_work-editor-test, close editor:
+    node tools/install-playtest.js <AC_work-editor-test>
+    cmake -S native -B build-playtest-tools -A x64 -G "Visual Studio 18 2026" -DM2PHYSICS_ROOT=<AC_work-editor-test>
+    cmake --build build-playtest-tools --config Release --parallel
+    ctest --test-dir build-playtest-tools -C Release --output-on-failure
+    msbuild staged WorldEditor.vcxproj /t:Rebuild /p:Configuration=Debug /p:Platform=x64
+Use new bridge DLL under build-playtest-tools/Release; keep old EXE/DLL.
+Rebuild all consumers after prior map-switch virtual method change.
+See W5_W7_PROGRESS.md for absolute-Z map and compile/load instructions.
+In Inspector start playtest only when verified scene is ready and DLL exports
+are present. Keep old maps and editor binaries. Test on copies only.
+
+Acceptance: floor spawn and movement; wall slide, step, bridge above/below,
+stairs, safe edge, stop/restart, focus loss, stale scene, map switch,
+no changes to saved inputs, old bridge rejects play. Native smoke extended
+for spawn, velocity bounds, movement, world replacement; no native execution
+here. Existing map switch accepted locally by user, not independently run.
