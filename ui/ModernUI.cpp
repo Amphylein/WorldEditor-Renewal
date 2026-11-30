@@ -246,9 +246,13 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::Text("Grounded %s | Blocked %s",(p.flags&AmphyEditor::PlayGrounded)?"yes":"no",(p.flags&AmphyEditor::PlayBlocked)?"yes":"no");
             ImGui::Text("Step %s | Slide %s | Drop rejected %s",(p.flags&AmphyEditor::PlayStepUp)?"yes":"no",(p.flags&AmphyEditor::PlaySlide)?"yes":"no",(p.flags&AmphyEditor::PlayDropRejected)?"yes":"no");
             ImGui::Text("Feet Z: %.1f cm",p.z-p.radius-p.halfHeight-p.skin);
-            ImGui::TextWrapped("WASD / arrows: move; Shift: sprint; Q/E: orbit; R/F: zoom; Esc: stop. Map editing disabled.");
+            float speed=scene->PlaytestSpeed();
+            if(ImGui::DragFloat("Speed (cm/s)",&speed,2.0f,50.0f,450.0f,"%.0f",ImGuiSliderFlags_AlwaysClamp))scene->SetPlaytestSpeed(speed);
+            ImGui::TextWrapped("%s",scene->PlaytestVisualStatus().c_str());
+            ImGui::TextWrapped("WASD / arrows: move; Shift: sprint; +/-: speed; RMB drag / Q/E: orbit; wheel / R/F: zoom; Esc: stop. Map editing disabled.");
             button("Stop playtest",PlayStop);
         } ImGui::End();
+        scene->SetPlaytestInputBlocked(ImGui::GetIO().WantCaptureKeyboard);
         ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());return;
     }
     if(ImGui::Begin("Workspace")) {
@@ -315,6 +319,25 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::Text("%s",map->IsAbsoluteObjectZ()?"Absolute-Z map":"Legacy terrain-relative map");
             ImGui::TextColored(scene->ModernPhysicsReady()?ImVec4(.44f,.83f,.56f,1):ImVec4(.91f,.68f,.36f,1),
                 "%s",scene->ModernPhysicsReady()?"Jolt scene current":"Jolt scene not loaded / stale");
+            if(ImGui::TreeNode("Playtest character / controls")){
+                ImGui::BeginDisabled(scene->PlaytestPreparing());
+                if(ImGui::Button("Warrior"))scene->SetPlaytestModel("d:/ymir work/pc/warrior/warrior_novice.gr2");
+                ImGui::SameLine();if(ImGui::Button("Ninja"))scene->SetPlaytestModel("d:/ymir work/pc/assassin/assassin_novice.gr2");
+                ImGui::SameLine();if(ImGui::Button("Capsule"))scene->SetPlaytestModel("");
+                if(ImGui::Button("Browse GR2 model..."))post(PlayChooseModel);
+                char model[1024]{},idle[1024]{},walk[1024]{};
+                strncpy_s(model,sizeof(model),scene->PlaytestModel().c_str(),_TRUNCATE);
+                if(ImGui::InputText("Model path",model,sizeof(model)))scene->SetPlaytestModel(model);
+                strncpy_s(idle,sizeof(idle),scene->PlaytestIdle().c_str(),_TRUNCATE);
+                strncpy_s(walk,sizeof(walk),scene->PlaytestWalk().c_str(),_TRUNCATE);
+                if(ImGui::InputText("Idle GR2",idle,sizeof(idle)))scene->SetPlaytestIdle(idle);
+                if(ImGui::InputText("Walk GR2",walk,sizeof(walk)))scene->SetPlaytestWalk(walk);
+                ImGui::TextWrapped("Choose matching skeleton animations. Missing model falls back to capsule.");
+                ImGui::EndDisabled();
+                float speed=scene->PlaytestSpeed();
+                if(ImGui::DragFloat("Speed (cm/s)",&speed,2.0f,50.0f,450.0f,"%.0f",ImGuiSliderFlags_AlwaysClamp))scene->SetPlaytestSpeed(speed);
+                ImGui::TreePop();
+            }
             const bool canPlay=inMap&&map->IsAbsoluteObjectZ()&&scene->ModernPhysicsReady()&&scene->PlaytestAvailable();
             button(scene->PlaytestPreparing()?"Preparing Jolt scene...":"Compile & start Jolt playtest",PlayStart,
                 inMap&&map->IsAbsoluteObjectZ()&&!scene->PlaytestPreparing());

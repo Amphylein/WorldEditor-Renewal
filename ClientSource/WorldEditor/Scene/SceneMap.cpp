@@ -4,6 +4,11 @@
 #include <filesystem>
 #include <fstream>
 #include <cmath>
+#include <memory>
+#include <algorithm>
+#include "../../EterGrnLib/ThingInstance.h"
+#include "../../EterGrnLib/Thing.h"
+#include "../../EterLib/ResourceManager.h"
 #include "../DataCtrl/MapCompilerLauncher.h"
 #include "../../GameLib/Property.h"
 
@@ -1067,7 +1072,11 @@ void CSceneMap::StartPlaytestRay(const float* origin,const float* delta)
     { LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return; }
     m_playOldEye=ms_Camera->GetEye();m_playOldTarget=target;m_playOldUp=ms_Camera->GetUp();
     m_playActive=true;m_playTick=GetTickCount64();m_playAccumulator=0;
-    m_playYaw=0.0f;m_playDistance=650.0f;
+    m_playYaw=0.0f;m_playDistance=715.0f;m_playPitch=0.4324078f;
+    m_playFacing=0.0f;m_playMoving=false;m_playInputBlocked=false;
+    m_playFasterHeld=m_playSlowerHeld=false;
+    LoadPlaytestVisual();
+    UpdatePlaytestVisual();
     view->SetFocus();
     FollowPlaytestCamera();
 }
@@ -1075,6 +1084,9 @@ void CSceneMap::StopPlaytest(bool restoreCamera)
 {
     if(!m_playActive)return;
     m_playActive=false;m_playAccumulator=0;
+    EndPlaytestOrbit();
+    ClearPlaytestVisual();
+    m_playInputBlocked=false;
     if(restoreCamera&&ms_Camera){
         ms_Camera->SetViewParams(m_playOldEye,m_playOldTarget,m_playOldUp);
         UpdateViewMatrix();
@@ -1083,8 +1095,9 @@ void CSceneMap::StopPlaytest(bool restoreCamera)
 void CSceneMap::FollowPlaytestCamera()
 {
     const D3DXVECTOR3 target(m_playState.x,-m_playState.y,m_playState.z+20.0f);
-    const D3DXVECTOR3 eye(target.x+m_playDistance*std::sin(m_playYaw),
-        target.y+m_playDistance*std::cos(m_playYaw),target.z+m_playDistance*(300.0f/650.0f));
+    const float horizontal=m_playDistance*std::cos(m_playPitch);
+    const D3DXVECTOR3 eye(target.x+horizontal*std::sin(m_playYaw),
+        target.y+horizontal*std::cos(m_playYaw),target.z+m_playDistance*std::sin(m_playPitch));
     ms_Camera->SetViewParams(eye,target,D3DXVECTOR3(0,0,1));
     UpdateViewMatrix();
 }
@@ -1101,32 +1114,156 @@ void CSceneMap::UpdatePlaytest()
     m_playTick=now;
     if(!view||::GetFocus()!=view->GetSafeHwnd()||
        ::GetForegroundWindow()!=::GetAncestor(view->GetSafeHwnd(),GA_ROOT))
-    {m_playAccumulator=0;return;}
+    {EndPlaytestOrbit();m_playAccumulator=0;m_playMoving=false;return;}
     auto key=[](int k){return (::GetAsyncKeyState(k)&0x8000)!=0;};
     if(key(VK_ESCAPE)){StopPlaytest();return;}
+    if(m_playInputBlocked){m_playAccumulator=0;m_playMoving=false;UpdatePlaytestVisual();return;}
+    const bool faster=key(VK_ADD)||key(VK_OEM_PLUS),slower=key(VK_SUBTRACT)||key(VK_OEM_MINUS);
+    if(faster&&!m_playFasterHeld)SetPlaytestSpeed(m_playSpeed+25.0f);
+    if(slower&&!m_playSlowerHeld)SetPlaytestSpeed(m_playSpeed-25.0f);
+    m_playFasterHeld=faster;m_playSlowerHeld=slower;
     float x=float(key('D')||key(VK_RIGHT))-float(key('A')||key(VK_LEFT));
     float y=float(key('W')||key(VK_UP))-float(key('S')||key(VK_DOWN));
     const float len=std::hypot(x,y);
-    const float speed=key(VK_SHIFT)?400.0f:200.0f;
+    const float speed=m_playSpeed*(key(VK_SHIFT)?2.0f:1.0f);
     if(len>0){x*=speed/len;y*=speed/len;}
     m_playYaw=std::remainder(m_playYaw+dt*1.6f*(float(key('E'))-float(key('Q'))),6.28318530718f);
-    m_playDistance=(std::max)(120.0f,(std::min)(1800.0f,m_playDistance+dt*700.0f*(float(key('F'))-float(key('R')))));
-    // Rotate screen-relative movement into positive-Y map coordinates.
+    m_playDistance=(std::max)(120.0f,(std::min)(12000.0f,m_playDistance+dt*(std::max)(700.0f,m_playDistance)* (float(key('F'))-float(key('R')))));
+    // Right-handed render view: right = forward cross up, then invert render Y.
     const float c=std::cos(m_playYaw),s=std::sin(m_playYaw);
-    const float vx=x*c-y*s,vy=x*s+y*c;
+    const float vx=-x*c-y*s,vy=-x*s+y*c;
+    const float oldX=m_playState.x,oldY=m_playState.y;
+    bool stepped=false;
     m_playAccumulator=(std::min)(m_playAccumulator+dt,0.1f);
     constexpr float step=1.0f/60.0f;
     while(m_playAccumulator>=step){
         if(!m_physicsBridge.PlayStep(vx,vy,step,m_playState)){
             StopPlaytest();LogBox("[ERROR] Jolt playtest step failed.");return;
         }
-        m_playAccumulator-=step;
+        m_playAccumulator-=step;stepped=true;
     }
+    if(stepped){
+        const float dx=m_playState.x-oldX,dy=m_playState.y-oldY;
+        m_playMoving=std::hypot(dx,dy)>0.01f;
+        if(m_playMoving)m_playFacing=D3DXToDegree(std::atan2(dx,dy));
+    }
+    UpdatePlaytestVisual();
     FollowPlaytestCamera();
+}
+void CSceneMap::SetPlaytestSpeed(float value)
+{
+    if(std::isfinite(value))m_playSpeed=(std::max)(50.0f,(std::min)(450.0f,value));
+}
+void CSceneMap::EndPlaytestOrbit()
+{
+    const HWND owner=m_playCaptureWindow;
+    const bool release=m_playOwnCapture;
+    m_playOrbit=false;m_playOwnCapture=false;m_playCaptureWindow=nullptr;
+    if(release&&owner&&::GetCapture()==owner)::ReleaseCapture();
+}
+void CSceneMap::PlaytestMouse(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,bool uiCaptured)
+{
+    if(!m_playActive)return;
+    if(msg==WM_KILLFOCUS||msg==WM_CANCELMODE||msg==WM_CAPTURECHANGED||msg==WM_RBUTTONUP){
+        EndPlaytestOrbit();return;
+    }
+    const POINT p{static_cast<short>(LOWORD(lp)),static_cast<short>(HIWORD(lp))};
+    if(msg==WM_RBUTTONDOWN&&!uiCaptured){
+        m_playOrbit=true;m_playLastMouse=p;m_playCaptureWindow=hwnd;
+        if(!::GetCapture()){::SetCapture(hwnd);m_playOwnCapture=::GetCapture()==hwnd;}
+        return;
+    }
+    if(msg==WM_MOUSEMOVE&&m_playOrbit){
+        if(!(wp&MK_RBUTTON)){EndPlaytestOrbit();return;}
+        m_playYaw=std::remainder(m_playYaw+float(p.x-m_playLastMouse.x)*0.005f,6.28318530718f);
+        m_playPitch=(std::max)(-0.20f,(std::min)(1.35f,m_playPitch+float(p.y-m_playLastMouse.y)*0.005f));
+        m_playLastMouse=p;
+    }
+    if(msg==WM_MOUSEWHEEL&&!uiCaptured){
+        const float ticks=float(GET_WHEEL_DELTA_WPARAM(wp))/float(WHEEL_DELTA);
+        m_playDistance=(std::max)(120.0f,(std::min)(12000.0f,m_playDistance*std::pow(0.85f,ticks)));
+    }
+}
+void CSceneMap::SetPlaytestModel(const std::string& path)
+{
+    if(m_playActive||m_playModel==path)return;
+    m_playModel=path;
+    const auto parent=std::filesystem::path(path).parent_path();
+    m_playIdle=path.empty()?"":(parent/"general"/"wait.gr2").string();
+    m_playWalk=path.empty()?"":(parent/"general"/"walk.gr2").string();
+}
+void CSceneMap::ChoosePlaytestModel()
+{
+    if(m_playActive)return;
+    CFileDialog dialog(TRUE,"gr2",nullptr,OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR,
+        "Granny model (*.gr2)|*.gr2||",AfxGetMainWnd());
+    if(dialog.DoModal()==IDOK)SetPlaytestModel(static_cast<LPCSTR>(dialog.GetPathName()));
+}
+void CSceneMap::ClearPlaytestVisual()
+{
+    if(m_playVisual){m_playVisual->Clear();delete m_playVisual;m_playVisual=nullptr;}
+    m_playHasIdle=m_playHasWalk=false;m_playMotion=-1;
+}
+void CSceneMap::LoadPlaytestVisual()
+{
+    ClearPlaytestVisual();
+    m_playVisualStatus="Capsule fallback";
+    if(m_playModel.empty())return;
+    // The preview has no collision registration, actor movement or root motion.
+    auto load=[](const std::string& path,CGraphicThing::TRef& ref)->CGraphicThing*{
+        if(path.empty())return nullptr;
+        auto& rm=CResourceManager::Instance();
+        if(!rm.IsFileExist(path.c_str()))return nullptr;
+        auto* res=rm.GetResourcePointer(path.c_str());
+        if(!res||!res->IsType(CGraphicThing::Type()))return nullptr;
+        auto* thing=static_cast<CGraphicThing*>(res);
+        ref.SetPointer(thing);return thing;
+    };
+    auto destroy=[](CGraphicThingInstance* p){if(p){p->Clear();delete p;}};
+    try {
+        CGraphicThing::TRef modelRef;
+        auto* model=load(m_playModel,modelRef);
+        if(!model||!model->CheckModelIndex(0)||!model->GetModelPointer(0)){
+            m_playVisualStatus="Model missing/invalid; using capsule";return;
+        }
+        std::unique_ptr<CGraphicThingInstance,decltype(destroy)> visual(new CGraphicThingInstance,destroy);
+        visual->ReserveModelThing(1);visual->ReserveModelInstance(1);
+        visual->RegisterModelThing(0,model);
+        if(!visual->SetModelInstance(0,0,0)){m_playVisualStatus="Model instance failed; using capsule";return;}
+        CGraphicThing::TRef idleRef,walkRef;
+        auto* idle=load(m_playIdle,idleRef);auto* walk=load(m_playWalk,walkRef);
+        m_playHasIdle=idle&&idle->CheckMotionIndex(0)&&idle->GetMotionPointer(0);
+        m_playHasWalk=walk&&walk->CheckMotionIndex(0)&&walk->GetMotionPointer(0);
+        if(m_playHasIdle)visual->RegisterMotionThing(0,idle);
+        if(m_playHasWalk)visual->RegisterMotionThing(1,walk);
+        visual->Show();
+        m_playVisual=visual.release();
+        m_playVisualStatus=(m_playHasIdle&&m_playHasWalk)?"GR2 body + idle/walk":"GR2 body; missing animation(s)";
+    }catch(const std::exception& e){ClearPlaytestVisual();m_playVisualStatus=std::string("Capsule fallback: ")+e.what();}
+}
+void CSceneMap::UpdatePlaytestVisual()
+{
+    if(!m_playVisual)return;
+    const float feet=m_playState.z-m_playState.radius-m_playState.halfHeight-m_playState.skin;
+    m_playVisual->SetPosition(m_playState.x,-m_playState.y,feet);
+    m_playVisual->SetRotation(m_playFacing);
+    const int motion=m_playMoving&&m_playHasWalk?1:(m_playHasIdle?0:(m_playHasWalk?1:-1));
+    if(motion>=0&&motion!=m_playMotion){
+        if(m_playVisual->SetMotion(static_cast<DWORD>(motion),0.15f,0,1.0f))m_playMotion=motion;
+    }
+    m_playVisual->Transform();
+    m_playVisual->Update();
+    m_playVisual->Deform();
 }
 void CSceneMap::RenderPlaytest()
 {
     if(!m_playActive)return;
+    if(m_playVisual){
+        SetDiffuseOperation();
+        m_playVisual->Render();
+        m_playVisual->BlendRender();
+        return;
+    }
     const float x=m_playState.x,y=-m_playState.y,z=m_playState.z;
     const float r=m_playState.radius,h=m_playState.halfHeight;
     STATEMANAGER.SetTransform(D3DTS_WORLD,&GetIdentityMatrix());
@@ -2470,5 +2607,7 @@ CSceneMap::~CSceneMap()
 {
     // A detached compiler can finish its unique local package, but cannot activate it.
     if(m_playBuildProcess)CloseHandle(m_playBuildProcess);
+    EndPlaytestOrbit();
+    ClearPlaytestVisual();
 	m_kSnowEnvironment.Destroy();
 }

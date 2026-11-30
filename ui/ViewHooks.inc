@@ -5,14 +5,18 @@ LRESULT CWorldEditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
     if(m_bInitialized) {
         auto* doc=GetDocument();
         auto* scene=doc?doc->GetSceneMap():nullptr;
+        if(scene&&message==AmphyUI::CommandMessage&&wParam==AmphyUI::PlayChooseModel){scene->ChoosePlaytestModel();return 0;}
         if(scene&&scene->PlaytestActive()) {
             if(message==AmphyUI::CommandMessage){
                 if(wParam==AmphyUI::PlayStop)scene->StopPlaytest();
                 return 0;
             }
             if(message==WM_KEYDOWN&&wParam==VK_ESCAPE){scene->StopPlaytest();return 0;}
+            if(message==WM_KILLFOCUS||message==WM_CANCELMODE||message==WM_CAPTURECHANGED)
+                scene->PlaytestMouse(GetSafeHwnd(),message,wParam,lParam,true);
             if((message>=WM_KEYFIRST&&message<=WM_KEYLAST)||(message>=WM_MOUSEFIRST&&message<=WM_MOUSELAST)){
-                AmphyUI::HandleMessage(GetSafeHwnd(),message,wParam,lParam);return 0;
+                const bool captured=AmphyUI::HandleMessage(GetSafeHwnd(),message,wParam,lParam);
+                scene->PlaytestMouse(GetSafeHwnd(),message,wParam,lParam,captured);return 0;
             }
         }
     }
@@ -33,7 +37,8 @@ BOOL CWorldEditorView::PreTranslateMessage(MSG* pMsg)
     if(m_bInitialized&&pMsg->message>=WM_KEYFIRST&&pMsg->message<=WM_KEYLAST) {
         auto* doc=GetDocument();
         if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive()) {
-            if(pMsg->message==WM_KEYDOWN&&pMsg->wParam==VK_ESCAPE)doc->GetSceneMap()->StopPlaytest();
+            if(pMsg->message==WM_KEYDOWN&&pMsg->wParam==VK_ESCAPE){doc->GetSceneMap()->StopPlaytest();return TRUE;}
+            if(AmphyUI::CaptureKeyboard()){::TranslateMessage(pMsg);::DispatchMessage(pMsg);}
             return TRUE;
         }
     }

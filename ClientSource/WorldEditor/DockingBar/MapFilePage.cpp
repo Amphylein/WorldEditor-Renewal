@@ -251,17 +251,16 @@ void CMapFilePage::OnSaveAsMap()
 
 void CMapFilePage::OnSaveCollisionData()
 {
-	DWORD dwFlag = OFN_ALLOWMULTISELECT | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-	const char* c_szFilter = "Metin2 Collision Data File (*.mdc) |*.mdc|All Files (*.*)|*.*|";
-
-	CFileDialog FileOpener (FALSE, "Save", "", dwFlag, c_szFilter, this);
-	if (FileOpener.DoModal())
-		if (strlen (FileOpener.GetPathName()) > 0)
-		{
-			CWorldEditorApp * pApplication = (CWorldEditorApp*)AfxGetApp();
-			CMapManagerAccessor * pMapManagerAccessor = pApplication->GetMapManagerAccessor();
-			pMapManagerAccessor->SaveCollisionData (FileOpener.GetPathName());
-		}
+	auto* app=static_cast<CWorldEditorApp*>(AfxGetApp());
+	auto* map=app?app->GetMapManagerAccessor():nullptr;
+	if(!map||!map->IsMapReady())return;
+	// IFileSaveDialog rejects FOS_ALLOWMULTISELECT.
+	CFileDialog dialog(FALSE,"mdc","collision.mdc",
+		OFN_HIDEREADONLY|OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR,
+		"Metin2 legacy collision (*.mdc)|*.mdc|All files (*.*)|*.*||",this);
+	if(dialog.DoModal()!=IDOK)return;
+	const CString filename=dialog.GetPathName();
+	if(!filename.IsEmpty())map->SaveCollisionData(filename);
 }
 
 void CMapFilePage::OnSaveAttrMap()

@@ -10,6 +10,7 @@
 
 class CMapManagerAccessor;
 class CMonsterAreaInfo;
+class CGraphicThingInstance;
 
 class CSceneMap : public CSceneBase
 {
@@ -47,6 +48,18 @@ class CSceneMap : public CSceneBase
         bool PlaytestPreparing() const { return m_playBuildProcess!=nullptr; }
         void StartPlaytestAt(float x,float y,float floorZ);
         void StopPlaytest(bool restoreCamera=true);
+        float PlaytestSpeed() const { return m_playSpeed; }
+        void SetPlaytestSpeed(float value);
+        void SetPlaytestInputBlocked(bool value) { m_playInputBlocked=value; }
+        void PlaytestMouse(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,bool uiCaptured);
+        void ChoosePlaytestModel();
+        void SetPlaytestModel(const std::string& path);
+        void SetPlaytestIdle(const std::string& path) { m_playIdle=path; }
+        void SetPlaytestWalk(const std::string& path) { m_playWalk=path; }
+        const std::string& PlaytestModel() const { return m_playModel; }
+        const std::string& PlaytestIdle() const { return m_playIdle; }
+        const std::string& PlaytestWalk() const { return m_playWalk; }
+        const std::string& PlaytestVisualStatus() const { return m_playVisualStatus; }
 
 		/////////////////////////////////////////////////////////////////
 		// Set Cursor
@@ -190,7 +203,23 @@ class CSceneMap : public CSceneBase
         AmphyEditor::PhysicsPlayState m_playState{};
         ULONGLONG m_playTick=0;
         float m_playAccumulator=0.0f;
-        float m_playYaw=0.0f,m_playDistance=650.0f;
+        float m_playYaw=0.0f,m_playDistance=650.0f,m_playPitch=0.4324078f;
+        float m_playSpeed=200.0f,m_playFacing=0.0f;
+        bool m_playOrbit=false,m_playOwnCapture=false,m_playInputBlocked=false;
+        bool m_playFasterHeld=false,m_playSlowerHeld=false;
+        POINT m_playLastMouse{};
+        HWND m_playCaptureWindow=nullptr;
+        std::string m_playModel="d:/ymir work/pc/warrior/warrior_novice.gr2";
+        std::string m_playIdle="d:/ymir work/pc/warrior/general/wait.gr2";
+        std::string m_playWalk="d:/ymir work/pc/warrior/general/walk.gr2";
+        std::string m_playVisualStatus="Capsule fallback";
+        CGraphicThingInstance* m_playVisual=nullptr;
+        bool m_playHasIdle=false,m_playHasWalk=false,m_playMoving=false;
+        int m_playMotion=-1;
+        void LoadPlaytestVisual();
+        void ClearPlaytestVisual();
+        void UpdatePlaytestVisual();
+        void EndPlaytestOrbit();
         void StartPlaytestRay(const float* origin,const float* delta);
         D3DXVECTOR3 m_playOldEye{},m_playOldTarget{},m_playOldUp{};
         HANDLE m_playBuildProcess=nullptr;
