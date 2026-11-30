@@ -32,10 +32,12 @@ inline std::wstring QuoteWindowsArgument(const std::wstring& value)
     return result;
 }
 inline bool StartMapCompiler(const std::filesystem::path& map,const std::filesystem::path& bindings,
-                             const std::filesystem::path& output,std::string& error)
+                             const std::filesystem::path& output,std::string& error,
+                             HANDLE* trackedProcess=nullptr, bool automaticPlaytest=false)
 {
     const auto node=EnvPath(L"AMPHY_EDITOR_NODE");
-    const auto script=EnvPath(L"AMPHY_EDITOR_MAP_SCRIPT");
+    auto script=EnvPath(L"AMPHY_EDITOR_MAP_SCRIPT");
+    if (automaticPlaytest && script.is_absolute()) script=script.parent_path()/L"prepare-playtest.js";
     const auto compiler=EnvPath(L"AMPHY_EDITOR_MAP_COMPILER");
     for (const auto& file:{node,script,compiler})
         if (!file.is_absolute() || !std::filesystem::is_regular_file(file))
@@ -51,7 +53,9 @@ inline bool StartMapCompiler(const std::filesystem::path& map,const std::filesys
     if (!CreateProcessW(node.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NEW_CONSOLE,
         nullptr,nullptr,&startup,&process))
     { error="Unable to start map compiler.";return false; }
-    CloseHandle(process.hThread);CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+    if (trackedProcess) *trackedProcess=process.hProcess;
+    else CloseHandle(process.hProcess);
     return true; // process started only; not a successful map build
 }
 }

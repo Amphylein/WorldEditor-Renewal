@@ -44,6 +44,7 @@ class CSceneMap : public CSceneBase
         bool PlaytestAvailable() const { return m_physicsBridge.PlayAvailable(); }
         const AmphyEditor::PhysicsPlayState& PlaytestState() const { return m_playState; }
         void StartPlaytest();
+        bool PlaytestPreparing() const { return m_playBuildProcess!=nullptr; }
         void StartPlaytestAt(float x,float y,float floorZ);
         void StopPlaytest(bool restoreCamera=true);
 
@@ -192,6 +193,11 @@ class CSceneMap : public CSceneBase
         float m_playYaw=0.0f,m_playDistance=650.0f;
         void StartPlaytestRay(const float* origin,const float* delta);
         D3DXVECTOR3 m_playOldEye{},m_playOldTarget{},m_playOldUp{};
+        HANDLE m_playBuildProcess=nullptr;
+        std::filesystem::path m_playBuildMap,m_playBuildOutput,m_playBuildDll;
+        unsigned long long m_playBuildGeneration=0;
+        void PollPlaytestBuild();
+        void StartPreparedPlaytest();
         void UpdatePlaytest();
         void RenderPlaytest();
         void FollowPlaytestCamera();

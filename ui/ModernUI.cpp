@@ -316,7 +316,9 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::TextColored(scene->ModernPhysicsReady()?ImVec4(.44f,.83f,.56f,1):ImVec4(.91f,.68f,.36f,1),
                 "%s",scene->ModernPhysicsReady()?"Jolt scene current":"Jolt scene not loaded / stale");
             const bool canPlay=inMap&&map->IsAbsoluteObjectZ()&&scene->ModernPhysicsReady()&&scene->PlaytestAvailable();
-            button("Start Jolt playtest",PlayStart,canPlay);
+            button(scene->PlaytestPreparing()?"Preparing Jolt scene...":"Compile & start Jolt playtest",PlayStart,
+                inMap&&map->IsAbsoluteObjectZ()&&!scene->PlaytestPreparing());
+            if(scene->PlaytestPreparing())ImGui::TextWrapped("Compiling saved map. Changes during build invalidate the request.");
             if(ImGui::TreeNode("Precise floor spawn")) {
                 ImGui::TextWrapped("Map-local centimeters, positive Y. Z is the floor height. Probe only +/- 30 cm.");
                 ImGui::InputFloat3("X / Y / floor Z",spawnXYZ);
@@ -331,7 +333,8 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
                 ImGui::EndDisabled();
                 ImGui::TreePop();
             }
-            if(!scene->PlaytestAvailable())ImGui::TextDisabled("Load the new W8 bridge DLL");
+            if(!map->IsAbsoluteObjectZ())ImGui::TextDisabled("Create a Jolt map to playtest");
+            else if(!scene->PlaytestAvailable())ImGui::TextDisabled("Playtest will load the configured W8 bridge");
             button("Toggle collision display",Collision,inMap);
             button("Toggle patch grid",PatchGrid,inMap);
             button("Toggle wireframe",Wireframe,inMap);

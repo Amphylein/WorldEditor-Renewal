@@ -53,6 +53,7 @@ void CSceneMap::OnUpdate()
     if (m_physicsBridge.Ready() && m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration()) {
         StopPlaytest(false);m_physicsBridge.Reset();
     }
+    PollPlaytestBuild();
     UpdatePlaytest();
 	if (!m_pMapManagerAccessor->IsMapReady())
 	{
@@ -953,9 +954,93 @@ void CSceneMap::OnRenderCharacter()
 // W8: editor-local ground controller; no map mutations or legacy height snap.
 void CSceneMap::StartPlaytest()
 {
+    namespace fs=std::filesystem;
+    if(m_playActive||m_playBuildProcess||!m_pMapManagerAccessor||!m_pMapManagerAccessor->IsMapReady())return;
+    if(!m_pMapManagerAccessor->IsAbsoluteObjectZ()){
+        LogBox("[ERROR] Create or open an explicit Jolt (absolute-z-v1) map. Legacy maps are not converted implicitly.");
+        return;
+    }
+    try {
+        const auto dll=AmphyEditor::EnvPath(L"AMPHY_EDITOR_PHYSICS_DLL");
+        if(!dll.is_absolute()||!fs::is_regular_file(dll)){
+            LogBox("[ERROR] Configure AMPHY_EDITOR_PHYSICS_DLL to the current W8 bridge.");return;
+        }
+        // Verify the additive play exports before saving or compiling.
+        const auto module=LoadLibraryExW(dll.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if(!module){LogBox("[ERROR] Cannot load configured physics DLL.");return;}
+        const bool exports=GetProcAddress(module,"AmphyEditorBridgePlayStart")&&GetProcAddress(module,"AmphyEditorBridgePlayStep");
+        FreeLibrary(module);
+        if(!exports){LogBox("[ERROR] Physics DLL has no W8 playtest exports. Rebuild native tools.");return;}
+        if(!m_pMapManagerAccessor->SaveMap()){
+            LogBox("[ERROR] Save failed; playtest not started.");return;
+        }
+        const auto source=fs::canonical(fs::absolute(m_pMapAccessor->GetName()));
+        const auto cache=fs::temp_directory_path()/L"AmphyWorldEditor-playtest";
+        fs::create_directories(cache);
+        // Each run has an exclusively reserved parent, never a previous package.
+        fs::path run;
+        bool reserved=false;
+        for(unsigned int i=0;i<32;++i){
+            run=cache/(std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(i));
+            if(fs::create_directory(run)){reserved=true;break;}
+        }
+        if(!reserved)throw std::runtime_error("Cannot reserve playtest output");
+        m_playBuildMap=source;m_playBuildOutput=run/L"package";m_playBuildDll=dll;
+        m_playBuildGeneration=m_pMapManagerAccessor->GetCollisionOverlayGeneration();
+        m_physicsBridge.Reset();
+        std::string error;
+        if(!AmphyEditor::StartMapCompiler(source,source/L"collision-bindings.json",m_playBuildOutput,error,&m_playBuildProcess,true)){
+            LogBoxf("[ERROR] Playtest compiler: %s",error.c_str());return;
+        }
+        TraceError("[INFO] Playtest compiling: %s",run.string().c_str());
+    } catch(const std::exception& e){LogBoxf("[ERROR] Prepare playtest: %s",e.what());}
+}
+
+void CSceneMap::PollPlaytestBuild()
+{
+    if(!m_playBuildProcess)return;
+    const DWORD wait=WaitForSingleObject(m_playBuildProcess,0);
+    if(wait==WAIT_TIMEOUT)return;
+    DWORD code=1;
+    const bool success=wait==WAIT_OBJECT_0 && GetExitCodeProcess(m_playBuildProcess,&code) && code==0;
+    CloseHandle(m_playBuildProcess);m_playBuildProcess=nullptr;
+    try {
+        namespace fs=std::filesystem;
+        if(!success){
+            LogBoxf("[ERROR] Playtest build failed. Inspect %s", (m_playBuildOutput.parent_path()/L"playtest.log").string().c_str());return;
+        }
+        if(!m_pMapManagerAccessor->IsMapReady()||!m_pMapManagerAccessor->IsAbsoluteObjectZ()||
+           m_playBuildGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration()||
+           fs::canonical(fs::absolute(m_pMapAccessor->GetName()))!=m_playBuildMap){
+            LogBox("[INFO] Map changed during build; click Playtest again.");return;
+        }
+        const auto scene=m_playBuildOutput/L"client"/m_playBuildMap.filename()/L"map.amphycol";
+        std::string error;
+        if(!m_physicsBridge.Open(m_playBuildDll,scene,m_pMapAccessor->GetName(),error,m_playBuildMap)){
+            LogBoxf("[ERROR] Playtest scene verification: %s",error.c_str());return;
+        }
+        if(!m_physicsBridge.PlayAvailable()){
+            m_physicsBridge.Reset();LogBox("[ERROR] W8 bridge unavailable.");return;
+        }
+        m_physicsGeneration=m_playBuildGeneration;
+        StartPreparedPlaytest();
+    } catch(const std::exception& e){m_physicsBridge.Reset();LogBoxf("[ERROR] Playtest activation: %s",e.what());}
+}
+
+void CSceneMap::StartPreparedPlaytest()
+{
     if(!ms_Camera)return;
     const auto target=ms_Camera->GetTarget();
-    const float origin[]={target.x,-target.y,target.z+250.0f};
+    // The usual camera target may be far below a freshly created flat terrain.
+    // Prefer the target's floor; when far below terrain use the terrain height.
+    short width=0,height=0;
+    m_pMapAccessor->GetTerrainCount(&width,&height);
+    if(width<=0||height<=0)return;
+    const float x=(std::max)(100.0f,(std::min)(float(width)*25600.0f-100.0f,target.x));
+    const float y=(std::max)(100.0f,(std::min)(float(height)*25600.0f-100.0f,-target.y));
+    const float terrain=m_pMapManagerAccessor->GetHeight(x,y);
+    const float floor=std::isfinite(terrain)?(std::max)(target.z,terrain):target.z;
+    const float origin[]={x,y,floor+250.0f};
     const float delta[]={0,0,-2000.0f};
     StartPlaytestRay(origin,delta);
 }
@@ -2383,5 +2468,7 @@ CSceneMap::CSceneMap()
 
 CSceneMap::~CSceneMap()
 {
+    // A detached compiler can finish its unique local package, but cannot activate it.
+    if(m_playBuildProcess)CloseHandle(m_playBuildProcess);
 	m_kSnowEnvironment.Destroy();
 }

@@ -4,6 +4,7 @@
 const fs=require('node:fs/promises'),path=require('node:path');
 const {property,modelRelative}=require('./property-bindings-core');
 const {settings,sectorName,objects}=require('./map-compile-core');
+const {validateBindings}=require('./compile-map');
 async function walk(dir,output){
  for(const e of (await fs.readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name,'en'))){
   const p=path.join(dir,e.name);
@@ -21,25 +22,34 @@ async function exists(file){
 }
 async function main(){
  const args=process.argv.slice(2);
- if(args.length!==4)throw Error('Usage: node tools/generate-bindings.js saved-map-folder property-folder "Ymir Work folder" NEW-bindings.json');
- const [map,properties,ymir,out]=args.map(p=>path.resolve(p));
+ if(args.length!==4&&args.length!==5)throw Error('Usage: node tools/generate-bindings.js saved-map-folder property-folder "Ymir Work folder" NEW-bindings.json [explicit-bindings.json]');
+ const [map,properties,ymir,out,explicit]=args.map(p=>path.resolve(p));
  const s=settings(await fs.readFile(path.join(map,'Setting.txt'),'utf8'));
  const required=new Set();
  for(let y=0;y<s.height;y++)for(let x=0;x<s.width;x++)
   for(const item of objects(await fs.readFile(path.join(map,sectorName(x,y),'AreaData.txt'),'utf8')))required.add(String(item.crc));
- const files=[];await walk(properties,files);
  const found=new Map(),unresolved=[],assets={};
+ if(explicit){
+  const cfg=validateBindings(JSON.parse(await fs.readFile(explicit,'utf8')));
+  for(const crc of required){const v=cfg.assets[crc];if(!v)continue;
+   assets[crc]=v.nonColliding?{...v}:{...v,collision:path.resolve(path.dirname(explicit),v.collision)};
+  }
+ }
+ const missing=new Set([...required].filter(crc=>!Object.hasOwn(assets,crc)));
+ const files=[];if(missing.size)await walk(properties,files);
  for(const file of files){
   const st=await fs.stat(file);if(st.size>1024*1024)throw Error('Oversized property: '+file);
   const bytes=await fs.readFile(file);
   // Property paths in older packs may be ANSI. Do not silently substitute U+FFFD.
   const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  // Ignore unrelated property payloads (including legacy non-UTF8 names) where possible.
+  const crc=text.replace(/^\uFEFF/,'').split(/\r?\n/,2)[1]?.trim();
+  if(!missing.has(crc))continue;
   const p=property(text);
-  if(!required.has(p.crc))continue;
   if(found.has(p.crc))throw Error('Duplicate used property CRC '+p.crc);
   found.set(p.crc,p);
  }
- for(const crc of [...required].sort((a,b)=>Number(a)-Number(b))){
+ for(const crc of [...missing].sort((a,b)=>Number(a)-Number(b))){
   const p=found.get(crc);
   if(!p){unresolved.push({crc,reason:'Property not found'});continue;}
   if(p.type==='effect'){assets[crc]={nonColliding:true,reason:'Effect property (visual only)'};continue;}
