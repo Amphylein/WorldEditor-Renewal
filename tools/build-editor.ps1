@@ -33,25 +33,7 @@ try {
     $Bridge = Get-ChildItem -LiteralPath $Native -Recurse -Filter 'amphy-editor-physics.dll' | Where-Object { $_.Directory.Name -eq 'Release' } | Select-Object -First 1
     $Smoke = Get-ChildItem -LiteralPath $Native -Recurse -Filter 'amphy-editor-physics-smoke.exe' | Where-Object { $_.Directory.Name -eq 'Release' } | Select-Object -First 1
     if (!$Bridge -or !$Smoke) { throw 'Native bridge or smoke executable missing' }
-    Run 'ctest.exe' @('--test-dir',$Native,'-C','Release','--output-on-failure','-R','^Editor(MapInputParser|PhysicsLivePlacement)
-    $OldCompiler = $env:AMPHY_EDITOR_MAP_COMPILER
-    $OldBridge = $env:AMPHY_EDITOR_PHYSICS_DLL
-    $OldSmoke = $env:AMPHY_EDITOR_PHYSICS_SMOKE
-    try {
-        $env:AMPHY_EDITOR_PHYSICS_DLL = $Bridge.FullName
-        $env:AMPHY_EDITOR_PHYSICS_SMOKE = $Smoke.FullName
-        $env:AMPHY_EDITOR_MAP_COMPILER = $Compiler.FullName
-        Run 'node.exe' @('--test','tools/map-pipeline.test.js')
-    } finally {
-        $env:AMPHY_EDITOR_MAP_COMPILER = $OldCompiler
-        $env:AMPHY_EDITOR_PHYSICS_DLL = $OldBridge
-        $env:AMPHY_EDITOR_PHYSICS_SMOKE = $OldSmoke
-    }
-    Run 'msbuild.exe' @((Join-Path $Staged 'WorldEditor.vcxproj'),'/m','/p:Configuration=Debug','/p:Platform=x64',"/p:SolutionDir=$Client/","/bl:$Root\WorldEditor-build.binlog")
-    Get-ChildItem -LiteralPath $Native -Recurse -File | Where-Object { $_.Name -match '^(amphy-editor-.*\.(exe|dll)|amphycol-converter.exe|m2-collision-generator.exe)$' } | Select-Object FullName
-    Get-ChildItem -LiteralPath (Join-Path $Client 'bin') -Recurse -Filter '*WorldEditor*.exe' | Select-Object FullName
-} finally { Pop-Location }
-)
+    Run 'ctest.exe' @('--test-dir',$Native,'-C','Release','--output-on-failure','-R','^Editor(MapInputParser|PhysicsLivePlacement)$')
     $OldCompiler = $env:AMPHY_EDITOR_MAP_COMPILER
     $OldBridge = $env:AMPHY_EDITOR_PHYSICS_DLL
     $OldSmoke = $env:AMPHY_EDITOR_PHYSICS_SMOKE

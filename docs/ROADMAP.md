@@ -54,3 +54,8 @@ Review original D: paths, hardcoded output, legacy fixed-size buffers and
 unchecked token counts. Original SaveCollisionData uses fopen wb, emits M2CD,
 iterates every area, and does not consistently propagate failed area saves.
 Don't replace originals without a recoverable export path and fixture tests.
+
+
+## Vegetation follow-up (V1–V10)
+
+See [SpeedTree fix and SDK 4.1 guide](SPEEDTREE_FIX.md) and the [shared vegetation roadmap](https://github.com/Amphylein/AC_work/blob/feature/advanced-3d-physics/README_VEGETATION.md). V1 can unblock W3; V2–V10 follow the playable 3D physics and map pipeline. No SDK replacement or modern vegetation renderer is implemented yet.
