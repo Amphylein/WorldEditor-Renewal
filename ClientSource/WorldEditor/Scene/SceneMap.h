@@ -2,6 +2,7 @@
 
 // Test Code
 #include "SceneMapCursor.h"
+#include "../DataCtrl/CollisionOverlay.h"
 
 #include "../GameLib/TerrainDecal.h"
 #include "../GameLib/SnowEnvironment.h"
@@ -173,6 +174,9 @@ class CSceneMap : public CSceneBase
 		void OnRenderMapBoundGrid();
 		void OnRenderCharacter();
 		void OnRenderObjectCollision();
+        void LoadCollisionOverlay();
+        AmphyEditor::CollisionOverlay m_collisionOverlay;
+        unsigned long long m_collisionOverlayGeneration = 0;
 
 		void OnLightMove (const long& c_rlx, const long& c_rly);
 

@@ -1091,6 +1091,7 @@ bool CMapManagerAccessor::SaveAreas()
 
 bool CMapManagerAccessor::CreateNewOutdoorMap()
 {
+    ++m_collisionOverlayGeneration;
 	if ("" == m_strNewMapName || 0 == m_wNewMapSizeX || 0 == m_wNewMapSizeY)
 	{
 		LogBoxf ("[ERROR] CreateNewOutdoorMap: Cannot create map. Name: [%s] Size: [%u, %u].", m_strNewMapName.c_str(), m_wNewMapSizeX, m_wNewMapSizeY);
@@ -1533,6 +1534,7 @@ void CMapManagerAccessor::ReloadTerrainShadowTexture()
 
 bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 {
+    ++m_collisionOverlayGeneration;
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();
 	m_pMapAccessor->SetName (c_rstrMapName);

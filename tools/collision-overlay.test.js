@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const {linesText}=require('./collision-overlay-format');
+const data={layers:{ground:[1,2,3,4,5,6],blocker:[],both:[]}};
+const hash='a'.repeat(64);
+assert.equal(linesText(data,'map_a',hash,'flip'),'AMPHYLINES 1 map_a '+hash+' flip 1\n1 1 -2 3 4 -5 6\n');
+assert.ok(linesText(data,'map_a',hash,'same').endsWith('1 1 2 3 4 5 6\n'));
+assert.throws(()=>linesText(data,'../map',hash,'same'),/Invalid/);
+assert.throws(()=>linesText(data,'map_a',hash,'auto'),/Invalid/);
+assert.throws(()=>linesText({layers:{...data.layers,ground:[1,2]}},'map_a',hash,'same'),/Malformed/);
+assert.throws(()=>linesText({layers:{...data.layers,ground:new Array(60006).fill(0)}},'map_a',hash,'same'),/10000/);
+assert.throws(()=>linesText({layers:{...data.layers,ground:[0,0,0,0,0,Infinity]}},'map_a',hash,'same'),/range/);
+console.log('7 overlay format assertions passed');

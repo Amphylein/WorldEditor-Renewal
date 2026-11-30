@@ -27,4 +27,4 @@ assert.throws(()=>buildLines(scene([])),/No collision/);
 assert.throws(()=>buildLines(scene([mesh],[{id:1,asset:2,transform:I}])),/instance/);
 assert.throws(()=>transform({p:[0,0,0],q:[0,0,0,0]},[1,2,3]),/quaternion/);
 assert.ok(html(m).includes('Ground')&&!html(m).includes('https://'));
-console.log('18 collision preview assertions passed');
+console.log('19 collision preview assertions passed');

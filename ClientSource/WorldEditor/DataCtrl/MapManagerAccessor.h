@@ -36,6 +36,7 @@ class CMapManagerAccessor : public CMapManager
 		virtual void		Clear();
 		virtual CMapBase* 	AllocMap();
 		virtual bool		LoadMap (const std::string & c_rstrMapName);
+        unsigned long long GetCollisionOverlayGeneration() const { return m_collisionOverlayGeneration; }
 
 		void				UpdateEditing();
 
@@ -78,7 +79,7 @@ class CMapManagerAccessor : public CMapManager
 		BOOL				IsSkyBoxTextureRenderMode();
 
 		void				SetSkyBoxFaceTexture (const char* pFileName, int iFaceIndex);
-		std::string		    GetSkyBoxFaceTextre (int iFaceIndex);  // ºÎÇÏ°¡ ÀÖ´Â°Ç ¾ËÁö¸¸ »ó°ü¾ø´Ù ÅøÀÌÀÚ³ª.
+		std::string		    GetSkyBoxFaceTextre (int iFaceIndex);  // ë¶€í•˜ê°€ ìˆëŠ”ê±´ ì•Œì§€ë§Œ ìƒê´€ì—†ë‹¤ íˆ´ì´ìë‚˜.
 
 		D3DXVECTOR3&			GetSkyBoxScaleReference();
 		D3DXVECTOR2& 		GetSkyBoxCloudScaleReference();
@@ -263,17 +264,17 @@ class CMapManagerAccessor : public CMapManager
 		////////////////////////////////////////////
 
 		////////////////////////////////////////////
-		bool SaveMapProperty (const std::string & c_rstrFolder);		// ÀüÃ¼ ¸Ê Property¸¦ ÀúÀåÇÑ´Ù.
-		bool SaveMapSetting (const std::string & c_rstrFolder);		// ÀüÃ¼ ¸Ê SettingÀ» ÀúÀåÇÑ´Ù.
+		bool SaveMapProperty (const std::string & c_rstrFolder);		// ì „ì²´ ë§µ Propertyë¥¼ ì €ì¥í•œë‹¤.
+		bool SaveMapSetting (const std::string & c_rstrFolder);		// ì „ì²´ ë§µ Settingì„ ì €ì¥í•œë‹¤.
 		////////////////////////////////////////////
 
 		////////////////////////////////////////////
-		// »õ·Î¿î ¸É¹öµé
+		// ìƒˆë¡œìš´ ë§´ë²„ë“¤
 		void InitMap();
 		bool NewMap (const char* c_szMapName);
-		bool SaveMap (const char* c_szMapName = NULL);				// ÀüÃ¼ ¸Ê °ü·Ã µ¥ÀÌÅ¸¸¦ ÀúÀåÇÑ´Ù.
-		bool SaveTerrains();										// ÇöÀç ¸Ş¸ğ¸®¿¡ ÀÖ´Â ÃÖ´ë 9°³ Terrain ÀüÃ¼¸¦ ÀúÀåÇÑ´Ù.
-		bool SaveAreas();											// ÇöÀç ¸Ş¸ğ¸®¿¡ ÀÖ´Â ÃÖ´ë 9°³ Area ÀüÃ¼¸¦ ÀúÀåÇÑ´Ù.
+		bool SaveMap (const char* c_szMapName = NULL);				// ì „ì²´ ë§µ ê´€ë ¨ ë°ì´íƒ€ë¥¼ ì €ì¥í•œë‹¤.
+		bool SaveTerrains();										// í˜„ì¬ ë©”ëª¨ë¦¬ì— ìˆëŠ” ìµœëŒ€ 9ê°œ Terrain ì „ì²´ë¥¼ ì €ì¥í•œë‹¤.
+		bool SaveAreas();											// í˜„ì¬ ë©”ëª¨ë¦¬ì— ìˆëŠ” ìµœëŒ€ 9ê°œ Area ì „ì²´ë¥¼ ì €ì¥í•œë‹¤.
 
 		void SetNewMapName (const char* c_szNewMapName)
 		{
@@ -432,6 +433,7 @@ class CMapManagerAccessor : public CMapManager
 		void __RefreshMapID (const char* c_szMapName);
 
 	protected:
+        unsigned long long m_collisionOverlayGeneration = 0;
 		DWORD m_dwBrushShape;
 		DWORD m_dwBrushType;
 
@@ -461,11 +463,11 @@ class CMapManagerAccessor : public CMapManager
 		bool m_bAttrEditingOn;
 		bool m_bMonsterAreaInfoEditingOn;
 
-		// Æ÷ÀÎÅÍ ÀúÀå¿ë...
+		// í¬ì¸í„° ì €ì¥ìš©...
 		CMapOutdoorAccessor* 	m_pMapAccessor;
 		CHeightObserver* 		m_pHeightObserver;
 
-		// NewMap °ü·Ã...
+		// NewMap ê´€ë ¨...
 		std::string				m_strNewMapName;
 		WORD					m_wNewMapSizeX, m_wNewMapSizeY;
 

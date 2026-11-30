@@ -1,5 +1,8 @@
 #include "StdAfx.h"
 #include "SceneMap.h"
+#include <afxdlgs.h>
+#include <filesystem>
+#include <fstream>
 
 // Test Code
 #include "../WorldEditor.h"
@@ -178,7 +181,7 @@ void CSceneMap::OnRender (BOOL bClear)
 		m_pMapAccessor->EndRenderCharacterShadowToTexture();
 	}
 
-	//CCullingManager::Instance().Process();	// FIXME : ±◊∏≤¿⁄ ∏ ø° ±◊∏≤¿⁄∞° æ» ±◊∑¡¡Æº≠ ƒ√∏µ¿ª «œ¡ˆ æ æ“¥Ÿ. [cronan]
+	//CCullingManager::Instance().Process();	// FIXME : Í∑∏Î¶ºÏûê ÎßµÏóê Í∑∏Î¶ºÏûêÍ∞Ä Ïïà Í∑∏Î†§Ï†∏ÏÑú Ïª¨ÎßÅÏùÑ ÌïòÏßÄ ÏïäÏïòÎã§. [cronan]
 
 	///////////////////////////////////////////////////////////////
 	// Render Map
@@ -186,7 +189,7 @@ void CSceneMap::OnRender (BOOL bClear)
 	m_pMapAccessor->RenderBeforeLensFlare();
 	m_pMapAccessor->RenderCloud();
 
-	// Environment ¿˚øÎ ∫Œ∫–
+	// Environment Ï†ÅÏö© Î∂ÄÎ∂Ñ
 	m_pMapManagerAccessor->RefreshEnvironmentData();
 	m_pMapManagerAccessor->BeginEnvironment();
 	{
@@ -241,7 +244,7 @@ void CSceneMap::OnRender (BOOL bClear)
 	}
 
 	m_pMapManagerAccessor->EndEnvironment();
-	// Environment ¿˚øÎ∫Œ∫– ≥°
+	// Environment Ï†ÅÏö©Î∂ÄÎ∂Ñ ÎÅù
 
 	if (EDITING_MODE_ATTRIBUTE == m_iEditingMode)
 	{
@@ -491,7 +494,7 @@ void CSceneMap::OnRenderMonsterAreaInfo (CMonsterAreaInfo * pMonsterAreaInfo)
 		RenderLine3d (fx, fBottom, fcurz, fx + fGridWidth, fBottom, fnextz);
 	}
 
-	// ∏ÛΩ∫≈Õ ±◊∏Æ±‚
+	// Î™¨Ïä§ÌÑ∞ Í∑∏Î¶¨Í∏∞
 	CNonPlayerCharacterInfo & rNPCInfo = CNonPlayerCharacterInfo::Instance();
 	std::string strMonsterName = "No name";
 	if (CMonsterAreaInfo::MONSTERAREAINFOTYPE_MONSTER == pMonsterAreaInfo->GetMonsterAreaInfoType())
@@ -638,7 +641,7 @@ void CSceneMap::OnRenderEnvironmentMap()
 		D3DXVECTOR3 vEnvEyePt = CCameraManager::Instance().GetCurrentCamera()->GetTarget();
 		D3DXVECTOR3 vLookatPt, vUpVec;
 
-		// øÏ∏Æ¥¬ ø¿∏•º’ ¡¬«•∞Ë¿Ãπ«∑Œ y, z∏¶ πŸ≤€¥Ÿ..
+		// Ïö∞Î¶¨Îäî Ïò§Î•∏ÏÜê Ï¢åÌëúÍ≥ÑÏù¥ÎØÄÎ°ú y, zÎ•º Î∞îÍæºÎã§..
 		switch (i)
 		{
 			case D3DCUBEMAP_FACE_POSITIVE_X:
@@ -939,10 +942,64 @@ void CSceneMap::OnRenderCharacter()
 	RenderBackGroundCharacter (pv3Position.x, pv3Position.y, pv3Position.z - 100.0f);
 }
 
+void CSceneMap::LoadCollisionOverlay()
+{
+    CFileDialog dialog(TRUE, _T("aclines"), nullptr,
+        OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        _T("Collision debug lines (*.aclines)|*.aclines||"));
+    if (dialog.DoModal() != IDOK)
+        return;
+    try
+    {
+        const std::filesystem::path path(static_cast<LPCTSTR>(dialog.GetPathName()));
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || size > 4 * 1024 * 1024)
+        {
+            AfxMessageBox(_T("Overlay missing or too large."));
+            return;
+        }
+        std::ifstream input(path);
+        AmphyEditor::CollisionOverlay candidate;
+        if (!AmphyEditor::ReadCollisionOverlay(input, candidate)
+            || candidate.map != m_pMapAccessor->GetName())
+        {
+            AfxMessageBox(_T("Invalid overlay or wrong map name."));
+            return;
+        }
+        m_collisionOverlay = std::move(candidate);
+        m_collisionOverlayGeneration = m_pMapManagerAccessor->GetCollisionOverlayGeneration();
+        AfxMessageBox(_T("Collision snapshot loaded. Enable Object Collision. Ctrl+Shift+F10 clears it. Reload after editing the map."));
+    }
+    catch (const std::exception&)
+    {
+        AfxMessageBox(_T("Unable to load collision overlay."));
+    }
+}
+
 void CSceneMap::OnRenderObjectCollision()
 {
-	STATEMANAGER.SetTransform (D3DTS_WORLD, &GetIdentityMatrix());
-	m_pMapManagerAccessor->RenderObjectCollision();
+    STATEMANAGER.SetTransform(D3DTS_WORLD, &GetIdentityMatrix());
+    m_pMapManagerAccessor->RenderObjectCollision();
+    if (m_collisionOverlayGeneration != m_pMapManagerAccessor->GetCollisionOverlayGeneration()
+        || m_collisionOverlay.map != m_pMapAccessor->GetName())
+    {
+        m_collisionOverlay = {};
+        return;
+    }
+    if (m_collisionOverlay.lines.empty())
+        return;
+    STATEMANAGER.SetTransform(D3DTS_WORLD, &GetIdentityMatrix());
+    SetDiffuseOperation();
+    for (const auto& line : m_collisionOverlay.lines)
+    {
+        if (line.role == 1) SetDiffuseColor(0.38f, 0.71f, 1.0f);
+        else if (line.role == 2) SetDiffuseColor(1.0f, 0.67f, 0.39f);
+        else SetDiffuseColor(0.38f, 0.85f, 0.63f);
+        const auto& v = line.xyz;
+        RenderLine3d(v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+    SetDiffuseColor(1.0f, 1.0f, 1.0f);
 }
 
 void CSceneMap::OnRenderCenterCursor()
@@ -1208,7 +1265,7 @@ void CSceneMap::SaveMiniMapWithMonsterAreaInfo()
 	pTerrainAccessor->GetCoordinate (&wX, &wY);
 	DWORD ulID = (DWORD) (wX) * 1000L + (DWORD) (wY);
 
-	// ±◊∏≤¿⁄ ∞¸∑√ ∆ƒ¿œµÈ¿ª Ω√¿€
+	// Í∑∏Î¶ºÏûê Í¥ÄÎ†® ÌååÏùºÎì§ÏùÑ ÏãúÏûë
 	sprintf (szFileName, "%s\\%06u_minimap.bmp", strFolderName.c_str(), ulID);
 	DeleteFile (szFileName);
 	D3DXSaveTextureToFile (szFileName, D3DXIFF_BMP, CMiniMapRenderHelper::Instance().GetMiniMapTexture(), NULL);
@@ -1273,8 +1330,8 @@ void CSceneMap::SetEditingMode (int iMode)
 {
 	if (m_iEditingMode != iMode)
 	{
-		// NOTE : º±≈√«œ∞Ì ¿÷¥¬∞‘ ¿÷¥ı∂Ûµµ √ ±‚»≠∞° µ«æÓπˆ∏∞¥Ÿ.
-		//        MapObjectPage.cppø°º≠ ∏µÂ∞° πŸ≤∂ß ƒøº≠∏¶ ¥ŸΩ√ º¬∆√«œµµ∑œ πŸ≤Â¿Ω
+		// NOTE : ÏÑ†ÌÉùÌïòÍ≥† ÏûàÎäîÍ≤å ÏûàÎçîÎùºÎèÑ Ï¥àÍ∏∞ÌôîÍ∞Ä ÎêòÏñ¥Î≤ÑÎ¶∞Îã§.
+		//        MapObjectPage.cppÏóêÏÑú Î™®ÎìúÍ∞Ä Î∞îÎÄîÎïå Ïª§ÏÑúÎ•º Îã§Ïãú ÏÖãÌåÖÌïòÎèÑÎ°ù Î∞îÍø®Ïùå
 		//m_CursorRenderer.ClearCursor();
 		m_iEditingMode = iMode;
 	}
@@ -1323,6 +1380,14 @@ void CSceneMap::OnKeyDown (int iChar)
 			}
 			break;
 
+        case VK_F9:
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000))
+                LoadCollisionOverlay();
+            break;
+        case VK_F10:
+            if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000))
+                m_collisionOverlay = {};
+            break;
 		case VK_F3:
 			SetMapBoundGrid (!GetMapBoundGrid());
 			break;
@@ -1519,12 +1584,12 @@ void CSceneMap::OnRButtonDown()
 				}
 				else
 				{
-					// Left Control ¿ª æ»¥≠∑∂∞Ì..
+					// Left Control ÏùÑ ÏïàÎàåÎ†ÄÍ≥†..
 					if (0 == (GetAsyncKeyState (VK_LCONTROL) & 0x8000))
 					{
-						// º±≈√µ» ø¿∫Í¡ß∆Æ∞° æ∆¥œ∂Û∏È..
+						// ÏÑ†ÌÉùÎêú Ïò§Î∏åÏ†ùÌä∏Í∞Ä ÏïÑÎãàÎùºÎ©¥..
 						if (!m_pMapManagerAccessor->IsSelectedObject (iPickedObjectIndex))
-							// º±≈√¿ª √Îº“«—¥Ÿ
+							// ÏÑ†ÌÉùÏùÑ Ï∑®ÏÜåÌïúÎã§
 						{
 							m_pMapManagerAccessor->CancelSelect();
 						}
@@ -1934,7 +1999,7 @@ void CSceneMap::CreateEnvironment()
 
 void CSceneMap::Initialize()
 {
-	CResource * pResource = CResourceManager::Instance().GetTypeResourcePointer ("±º∏≤√º:20.fnt");
+	CResource * pResource = CResourceManager::Instance().GetTypeResourcePointer ("Íµ¥Î¶ºÏ≤¥:20.fnt");
 	CGraphicText * pText = static_cast<CGraphicText*> (pResource);
 
 	m_TextInstance[0].SetTextPointer (pText);
@@ -1958,7 +2023,7 @@ void CSceneMap::Initialize()
 
 	///////////////////////////////////////////////////////////////////////////////////////////
 
-	CResource * pResourceOrtho = CResourceManager::Instance().GetTypeResourcePointer ("±º∏≤√º:15.fnt");
+	CResource * pResourceOrtho = CResourceManager::Instance().GetTypeResourcePointer ("Íµ¥Î¶ºÏ≤¥:15.fnt");
 	CGraphicText * pTextOrtho = static_cast<CGraphicText*> (pResourceOrtho);
 	m_textInstanceSplatTextureCount.SetTextPointer (pTextOrtho);
 	m_textInstanceSplatTextureCount.SetColor (0.8f, 0.8f, 0.8f);

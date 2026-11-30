@@ -53,7 +53,7 @@ function buildLines(scene,maxLines=LIMIT){
    if(!finite3(s.dimensions)||s.dimensions.some(x=>x<=0))throw Error('Invalid primitive dimensions');
    const [x,y,z]=s.dimensions.map(v=>v/2);
    if(s.kind===2||s.kind===5){
-    const h=s.kind===5?Math.max(z,0.1):z;
+    const h=Math.max(z,0.1); // shared facade clamps box and bounded-plane thickness
     const points=Array.from({length:8},(_,n)=>[(n&1)?x:-x,(n&2)?y:-y,(n&4)?h:-h]);
     for(let n=0;n<8;n++)for(const bit of [1,2,4])if(!(n&bit))edge(points[n],points[n|bit]);
    }else if(s.kind===3||s.kind===4){
