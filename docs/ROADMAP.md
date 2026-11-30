@@ -20,11 +20,11 @@ No invented percent-complete estimate.
 | W12 exploration | Persistent discovery, achievements, client notifications/map reveal | Idempotent reward/persistence tests, relog and instance lifecycle |
 | W13 MCP | Shared editor command API, read-only MCP, preview/apply transaction tools for map/effect | Schema, permissions, rollback, undo, adversarial input, no arbitrary code |
 
-W1 and W2 are only partly done; W3 started with legacy per-file save safety and collision record lifetime fixes. W4 started with the shared-codec dump bridge, standalone wireframe and map-scoped MFC snapshot import. W5 onward planned. W11–W13 depend on
+W1 and W2 are only partly done; W3 started with legacy per-file save safety and collision record lifetime fixes. W4 started with the shared-codec dump bridge, standalone wireframe and map-scoped MFC snapshot import. W5–W7 first integrated source candidate exists (see W5_W7_PROGRESS.md); native Windows and actual runtime gates remain open. W8 onward planned. W11–W13 depend on
 validated map/runtime contracts and are separate from active physics work.
 Design shared commands and stable IDs from W3 onward, do not bolt MCP on
 as mouse automation. No mass rename or new UI framework before baseline
-functionality works. The current build helper does not link Jolt yet.
+functionality works. The build helper now builds the local Jolt DLL and native map compiler against the authorized checkout. No successful native build is claimed.
 
 ## Source entry points (original fork)
 - WorldEditor.vcxproj, StdAfx.h: MFC/SDK/client dependencies.

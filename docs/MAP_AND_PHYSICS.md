@@ -1,4 +1,6 @@
-# Map and physics contracts (proposed)
+# Map and physics contracts
+
+Current implemented subset and build/acceptance guide: [W5_W7_PROGRESS.md](W5_W7_PROGRESS.md). The following describes the broader target architecture, not all completed features.
 
 The legacy editor is not yet a 3D map compiler. Actual source:
 CTerrainAccessor::SaveAttrMap writes sector attr.atr (magic 2634,
@@ -51,9 +53,7 @@ runtime needs legacy flags and event values, but audit each consumer,
 including combat, spawns, warp, quests, PvP, NPC movement. Geometry-derived
 XY blockers must not deny a valid route on another Z level. Preserve
 ATTR_BANPK and other logical semantics; add true 3D volumes where needed.
-The exact server_attr writer format must be verified against the actual
-server loader and fixtures before implementation. Existing source only
-proves attr.atr and M2CD output, not server_attr completeness.
+The new 3D painted compiler implements the inspected server loader layout: width/height in sectrees, LZO-compressed 128x128 DWORD blocks. Each 100 cm painted client cell is expanded to 2x2 50 cm server cells; low block/water/PvP bits and high-nibble event semantics are mapped explicitly. It does not import server-only attributes. Native/actual server acceptance remains a gate.
 
 ## Acceptance
 Map with two levels at same XY, doorways, steep slope, stairs, terrain

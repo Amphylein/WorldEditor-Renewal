@@ -1,4 +1,4 @@
-# Amphy World Editor — erster Portierungsstand
+# Amphy World Editor — integrierter Build-Kandidat
 
 Basis: Kaptan Yosun's WorldEditor Renewal. Der Upstream-README nennt Mainline,
 DirectX 9, Granny 2.11.8 und DevIL 1.8 static. Das Repository enthält Map-,
@@ -13,7 +13,8 @@ Bibliotheken. Wir erhalten den bestehenden Editor und erweitern ihn schrittweise
   Renderer- und Linker-Anpassungen sind offen.
 - W3 begonnen: abgesicherter Legacy-Attributcodec und gestagter M2CD-Export; erste x64-Linkernamen angepasst. Der Editor selbst ist noch nicht nativ gebaut.
 - W4 begonnen: Shared-Reader-Bridge, HTML-Wireframe und experimenteller Snapshot-Import in den MFC-Viewport; native Abnahme offen.
-- W5–W13: Roadmap, noch nicht implementiert.
+- W5–W7: erster integrierter Quellcode-Kandidat: Jolt-DLL, absolute Gebäudeplatzierung, Live-Kollision bei neuen Gebäuden, Map-Compiler und LZO-server_attr. Native Windows-/Runtime-Abnahme offen.
+- W8–W13: Roadmap, noch nicht implementiert.
 - 8 Preflight- und 12 Projektvorbereitungs-Assertions in isolierter JS-
   Ausführung bestanden. Zusätzlich echte Projekt-/Solution-Texte geprüft:
   alle zwölf benötigten Zielprojekte besitzen Debug|x64 und passende
@@ -24,7 +25,11 @@ Bibliotheken. Wir erhalten den bestehenden Editor und erweitern ihn schrittweise
   PRTerrainLib-Includes und WE-Debug-Konfigurationen nicht doppelt umschreiben.
 - Node-Dateisystem-Staging, MSBuild, GUI, echte Map- und Physiktests stehen aus.
 
-## Lokale Vorbereitung (optional, für den ersten Entwickler-Build)
+## Neuer integrierter Build und erster Map-Test
+
+**Bitte zuerst [W5_W7_PROGRESS.md](docs/W5_W7_PROGRESS.md) lesen.** Dort stehen der Ein-Befehl-Build, native Smoke-Test, die Jolt-Shortcuts, Asset- und Property-Zuordnung, die Map-Ausgabe sowie alle verbleibenden Einschränkungen. Der vollständige Windows-Build wurde hier noch nicht ausgeführt.
+
+## Lokale Vorbereitung (manueller W2-Preflight)
 
 Voraussetzungen: Git, Node.js (24 empfohlen), Visual Studio mit C++ Desktop,
 MFC x64, Windows SDK und passendem v145 Toolset, lokale berechtigte x64
