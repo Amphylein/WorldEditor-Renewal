@@ -773,7 +773,8 @@ bool CAreaAccessor::__SaveAmbiences (const char* c_szPathName, const char* c_szF
 
 	//////////////////////////////////////////////////////
 
-	FILE * File = fopen (c_szFileName, "w");
+	AmphyEditor::SafeFileOutput output{std::filesystem::path(c_szFileName)};
+	FILE * File = output.Get();
 
 	if (!File)
 	{
@@ -823,8 +824,7 @@ bool CAreaAccessor::__SaveAmbiences (const char* c_szPathName, const char* c_szF
 	fprintf (File, "\n");
 	fprintf (File, "ObjectCount %d\n", dwObjectDataCount);
 
-	fclose (File);
-	return true;
+	return !ferror(File) && output.Commit();
 }
 
 bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE * SavingFile)

@@ -3,6 +3,7 @@
 #include "MapAccessorTerrain.h"
 #include <memory>
 #include <filesystem>
+#include "SafeFileOutput.h"
 #include "NonPlayerCharacterInfo.h"
 #include "../Dialog/MapArrangeHeightProgressDialog.h"
 #include "../MainFrm.h"
@@ -99,7 +100,8 @@ bool CMapOutdoorAccessor::SaveSetting (const std::string & c_rstrFolder)
 	std::string strfileName = c_rstrFolder;
 	strfileName += "\\Setting.txt";
 
-	FILE * File = fopen (strfileName.c_str(), "w");
+	AmphyEditor::SafeFileOutput output{std::filesystem::path(strfileName)};
+	FILE * File = output.Get();
 
 	if (!File)
 	{
@@ -153,14 +155,14 @@ bool CMapOutdoorAccessor::SaveSetting (const std::string & c_rstrFolder)
 
 	fprintf (File, "\n");
 
-	fclose (File);
+	if (ferror(File)) return false;
 
 	if (! (m_TextureSet.Save (m_TextureSet.GetFileName())))
 	{
 		return false;
 	}
 
-	return true;
+	return output.Commit();
 }
 
 bool CMapOutdoorAccessor::SaveTerrains()

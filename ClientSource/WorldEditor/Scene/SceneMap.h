@@ -177,6 +177,7 @@ class CSceneMap : public CSceneBase
 		void OnRenderObjectCollision();
         void LoadCollisionOverlay();
         void LoadPhysicsSnapshot();
+        void CompileCurrentMap();
         void PlacePhysicsObject();
         AmphyEditor::PhysicsBridge m_physicsBridge;
         unsigned long long m_physicsGeneration = 0;

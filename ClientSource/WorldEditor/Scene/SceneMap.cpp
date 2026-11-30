@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 #include <cmath>
+#include "../DataCtrl/MapCompilerLauncher.h"
+#include "../../GameLib/Property.h"
 
 // Test Code
 #include "../WorldEditor.h"
@@ -944,6 +946,32 @@ void CSceneMap::OnRenderCharacter()
 	RenderBackGroundCharacter (pv3Position.x, pv3Position.y, pv3Position.z - 100.0f);
 }
 
+void CSceneMap::CompileCurrentMap()
+{
+    if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
+    { AfxMessageBox(_T("Enable the explicit 3D map mode first."));return; }
+    CFileDialog bindings(TRUE,_T("json"),_T("collision-bindings.json"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
+        _T("Collision bindings (*.json)|*.json||"));
+    if (bindings.DoModal()!=IDOK) return;
+    CFileDialog output(FALSE,_T("amphybuild"),_T("map-build.amphybuild"),OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR,
+        _T("New build folder name (*.amphybuild)|*.amphybuild||"));
+    if (output.DoModal()!=IDOK) return;
+    if (AfxMessageBox(_T("Save current map and compile a new local test package? Choose a new output folder."),MB_OKCANCEL)!=IDOK) return;
+    try
+    {
+        if (!m_pMapManagerAccessor->SaveMap())
+        { LogBox("[ERROR] Map save failed; compiler not started.");return; }
+        std::string error;
+        if (!AmphyEditor::StartMapCompiler(std::filesystem::absolute(m_pMapAccessor->GetName()),
+            std::filesystem::path(static_cast<LPCTSTR>(bindings.GetPathName())),
+            std::filesystem::path(static_cast<LPCTSTR>(output.GetPathName())),error))
+        { LogBoxf("[ERROR] Map compiler: %s",error.c_str());return; }
+        LogBox("[INFO] Map compiler started in a separate console. Use only a completed manifest without INCOMPLETE.");
+    }
+    catch (const std::exception&)
+    { LogBox("[ERROR] Map compiler launch failed."); }
+}
+
 void CSceneMap::LoadPhysicsSnapshot()
 {
     if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
@@ -1503,6 +1531,10 @@ void CSceneMap::OnKeyDown (int iChar)
 			}
 			break;
 
+        case VK_F6:
+            if ((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))
+                CompileCurrentMap();
+            break;
         case VK_F7:
             if ((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))
                 LoadPhysicsSnapshot();

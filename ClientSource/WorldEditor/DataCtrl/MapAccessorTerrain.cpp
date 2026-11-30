@@ -1068,41 +1068,37 @@ bool CTerrainAccessor::SaveProperty (const std::string & c_rstrMapName)
 	return true;
 }
 
+namespace
+{
+std::filesystem::path HeightRawPath(const std::string& map, WORD x, WORD y)
+{
+    char sector[16]{};
+    snprintf(sector,sizeof(sector),"%06lu",static_cast<unsigned long>(x)*1000UL+y);
+    return std::filesystem::path(map)/sector/"height.raw";
+}
+}
+
 bool CTerrainAccessor::NewHeightMap (const std::string & c_rstrMapName)
 {
-	WORD map[HEIGHTMAP_RAW_YSIZE * HEIGHTMAP_RAW_XSIZE];
-	WORD * pmap;
-	char szFileName[256];
-	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
-	sprintf (szFileName, "%s\\%06u\\height.raw", c_rstrMapName.c_str(), ulID);
-
-	int x, y;
-	pmap = map;
-	for (y = 0; y < HEIGHTMAP_RAW_YSIZE; y++)
-		for (x = 0; x < HEIGHTMAP_RAW_XSIZE; x++)
-		{
-			*pmap++ = 0x7fff;
-		}
-	FILE* fp;
-	fp = fopen (szFileName, "wb");
-	fwrite (map, sizeof (WORD), HEIGHTMAP_RAW_YSIZE * HEIGHTMAP_RAW_XSIZE, fp);
-	fclose (fp);
-	return true;
+    try
+    {
+        std::vector<WORD> heights(HEIGHTMAP_RAW_XSIZE*HEIGHTMAP_RAW_YSIZE,0x7fff);
+        AmphyEditor::SafeFileOutput output(HeightRawPath(c_rstrMapName,m_wX,m_wY));
+        FILE* file=output.Get();
+        return file && fwrite(heights.data(),sizeof(WORD),heights.size(),file)==heights.size() && output.Commit(false);
+    }
+    catch(const std::exception&) { return false; }
 }
 
 bool CTerrainAccessor::SaveHeightMap (const std::string & c_rstrMapName)
 {
-	//char szFileName[256];
-	char szRawFileName[256];
-	DWORD ulID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
-
-	FILE * fp;
-	sprintf (szRawFileName, "%s\\%06u\\height.raw", c_rstrMapName.c_str(), ulID);
-	fp = fopen (szRawFileName, "wb");
-	fwrite (m_awRawHeightMap, sizeof (WORD), HEIGHTMAP_RAW_XSIZE * HEIGHTMAP_RAW_YSIZE, fp);
-	fclose (fp);
-
-	return true;
+    try
+    {
+        AmphyEditor::SafeFileOutput output(HeightRawPath(c_rstrMapName,m_wX,m_wY));
+        FILE* file=output.Get();
+        return file && fwrite(m_awRawHeightMap,1,sizeof(m_awRawHeightMap),file)==sizeof(m_awRawHeightMap) && output.Commit();
+    }
+    catch(const std::exception&) { return false; }
 }
 
 bool CTerrainAccessor::NewTileMap (const std::string & c_rstrMapName)
