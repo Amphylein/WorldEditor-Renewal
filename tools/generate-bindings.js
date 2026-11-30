@@ -30,7 +30,7 @@ async function main(){
   for(const item of objects(await fs.readFile(path.join(map,sectorName(x,y),'AreaData.txt'),'utf8')))required.add(String(item.crc));
  const found=new Map(),unresolved=[],assets={};
  if(explicit){
-  const cfg=validateBindings(JSON.parse(await fs.readFile(explicit,'utf8')));
+  const cfg=validateBindings(JSON.parse((await fs.readFile(explicit,'utf8')).replace(/^\uFEFF/,'')));
   for(const crc of required){const v=cfg.assets[crc];if(!v)continue;
    assets[crc]=v.nonColliding?{...v}:{...v,collision:path.resolve(path.dirname(explicit),v.collision)};
   }
@@ -40,11 +40,11 @@ async function main(){
  for(const file of files){
   const st=await fs.stat(file);if(st.size>1024*1024)throw Error('Oversized property: '+file);
   const bytes=await fs.readFile(file);
-  // Property paths in older packs may be ANSI. Do not silently substitute U+FFFD.
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-  // Ignore unrelated property payloads (including legacy non-UTF8 names) where possible.
-  const crc=text.replace(/^\uFEFF/,'').split(/\r?\n/,2)[1]?.trim();
+  // The CRC header is ASCII even if the remaining fields use a legacy codepage.
+  // Ignore unused properties before attempting strict UTF-8 decoding.
+  const crc=bytes.toString('latin1').split(/\r?\n/,2)[1]?.trim();
   if(!missing.has(crc))continue;
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   const p=property(text);
   if(found.has(p.crc))throw Error('Duplicate used property CRC '+p.crc);
   found.set(p.crc,p);
