@@ -61,14 +61,42 @@ bool init(HWND hwnd,IDirect3DDevice9* d) {
     theme(hwnd);
     if(!ImGui_ImplWin32_Init(hwnd)) { ImGui::DestroyContext(ctx);ctx=nullptr;return false; }
     if(!ImGui_ImplDX9_Init(d)) { ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(ctx);ctx=nullptr;return false; }
-    host=hwnd;initialLayout=true;assetRefresh=true;return true;
+    host=hwnd;initialLayout=true;assetRefresh=true;post(Chrome,1);return true;
 }
 void item(const char* label,Command c,bool allowed=true) {
     if(ImGui::MenuItem(label,nullptr,false,allowed)) post(c);
 }
+// Compact scalable vector glyphs, independent of bitmap resources and fonts.
 void button(const char* name,Command c,bool allowed=true) {
     ImGui::BeginDisabled(!allowed);
-    if(ImGui::Button(name,ImVec2(-1,0)))post(c);
+    std::string label="     ";label+=name;
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign,ImVec2(0,0.5f));
+    if(ImGui::Button(label.c_str(),ImVec2(-1,0)))post(c);
+    ImGui::PopStyleVar();
+    const auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax();
+    const float d=ImGui::GetFontSize()*0.72f;
+    const ImVec2 p(a.x+ImGui::GetStyle().FramePadding.x,(a.y+b.y-d)*0.5f);
+    auto point=[&](float x,float y){return ImVec2(p.x+x*d,p.y+y*d);};
+    auto* draw=ImGui::GetWindowDrawList();
+    const ImU32 color=ImGui::GetColorU32(ImGuiCol_Text);
+    const float stroke=(std::max)(1.0f,d*0.12f);
+    auto line=[&](float x,float y,float u,float v){draw->AddLine(point(x,y),point(u,v),color,stroke);};
+    auto rect=[&](float x,float y,float u,float v){draw->AddRect(point(x,y),point(u,v),color,0,0,stroke);};
+    switch(c) {
+        case OpenMap:case MapFile:case Properties:case ChooseAsset:
+            line(0,.35f,0,1);line(0,1,1,1);line(1,1,1,.35f);line(1,.35f,.48f,.35f);line(.48f,.35f,.32f,.1f);line(.32f,.1f,0,.1f);line(0,.1f,0,.35f);break;
+        case NewMap:rect(.05f,.05f,.95f,.95f);line(.25f,.5f,.75f,.5f);line(.5f,.25f,.5f,.75f);break;
+        case SaveMap:rect(.05f,.05f,.95f,.95f);rect(.25f,.05f,.75f,.35f);rect(.25f,.65f,.75f,.95f);break;
+        case Undo:case Redo:{
+            const float a=c==Undo?.1f:.9f,b=c==Undo?.9f:.1f,m=c==Undo?.35f:.65f;
+            line(a,.35f,b,.35f);line(a,.35f,m,.05f);line(a,.35f,m,.65f);line(b,.35f,b,.9f);break;}
+        case Terrain:line(0,.95f,.35f,.25f);line(.35f,.25f,.6f,.68f);line(.6f,.68f,.78f,.42f);line(.78f,.42f,1,.95f);line(0,.95f,1,.95f);break;
+        case Compile:line(.1f,.9f,.65f,.35f);rect(.47f,.05f,.95f,.36f);break;
+        case LoadPhysics:case Collision:case LoadOverlay:rect(.1f,.1f,.9f,.9f);line(.1f,.1f,.9f,.9f);line(.9f,.1f,.1f,.9f);break;
+        case ClearOverlay:line(.15f,.15f,.85f,.85f);line(.85f,.15f,.15f,.85f);break;
+        default:rect(.1f,.1f,.9f,.9f);line(.1f,.5f,.9f,.5f);line(.5f,.1f,.5f,.9f);break;
+    }
+    if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("%s",name);
     ImGui::EndDisabled();
 }
 void toolbar(bool ready) {
@@ -134,7 +162,7 @@ bool HandleMessage(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_LBUTTONUP:buttonIndex=0;break;case WM_RBUTTONUP:buttonIndex=1;break;case WM_MBUTTONUP:buttonIndex=2;break;
     }
     if(buttonIndex>=0) {
-        if(down){mouseScene[buttonIndex]=sceneDrag||!io.WantCaptureMouse;return !mouseScene[buttonIndex];}
+        if(down){mouseScene[buttonIndex]=sceneDrag||!io.WantCaptureMouse;if(!mouseScene[buttonIndex])::SetFocus(hwnd);return !mouseScene[buttonIndex];}
         const bool pass=mouseScene[buttonIndex];mouseScene[buttonIndex]=false;return !pass;
     }
     if(msg==WM_MOUSEMOVE||msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)return io.WantCaptureMouse&&!sceneDrag;

@@ -32,6 +32,16 @@ edit('WorldEditor.cpp',s=>{s=after(s,'#include "WorldEditorView.h"','\n#include 
 edit('MainFrm.h',s=>{s=after(s,'#include "Resource.h"','\n#include "ModernUI/ModernUI.h"');return after(s,'void UpdateMapControlBar();','\n        void ModernExecute(WPARAM command, LPARAM value);\n        void ModernCollectAssets(std::vector<AmphyUI::Asset>& result);')});
 edit('MainFrm.cpp',s=>after(s,'#include "DataCtrl/MapAccessorOutdoor.h"','\n#include "ModernUI/ModernUI.h"\n#include "DataCtrl/MapAccessorTerrain.h"')+'\n'+hook('FrameHooks.inc'));
 edit('Scene/SceneMap.h',s=>after(s,'void RefreshArea();',hook('SceneHooks.inc')));
+// Fix actual x64 bitmap handle truncation in the retained toolbar.
+edit('ToolBar/ToolBar256.cpp',s=>{
+ s=one(s,'addBitmap.nID = (UINT)hbmImageWell;','addBitmap.nID = reinterpret_cast<UINT_PTR>(hbmImageWell);');
+ s=one(s,'replaceBitmap.nIDOld = (UINT)m_hbmImageWell;','replaceBitmap.nIDOld = reinterpret_cast<UINT_PTR>(m_hbmImageWell);');
+ s=one(s,'replaceBitmap.nIDNew = (UINT)hbmImageWell;','replaceBitmap.nIDNew = reinterpret_cast<UINT_PTR>(hbmImageWell);');
+ s=one(s,'VERIFY (::GetObject (hbmImageWell, sizeof (BITMAP), &bitmap));','if (!hbmImageWell || ::GetObject(hbmImageWell,sizeof(BITMAP),&bitmap)!=sizeof(BITMAP) || m_sizeImage.cx<=0 || bitmap.bmWidth<m_sizeImage.cx) return FALSE;');
+ s=one(s,'hbmImageWell = GetBitmap256 (hInstImageWell, hRsrcImageWell, FALSE);','hbmImageWell = static_cast<HBITMAP>(::LoadImage(hInstImageWell,lpszResourceName,IMAGE_BITMAP,0,0,LR_CREATEDIBSECTION|LR_LOADMAP3DCOLORS));\n    if (!hbmImageWell) return FALSE;');
+ s=one(s,'if (!AddReplaceBitmap (hbmImageWell))\r\n'.replace(/\r\n/g,s.includes('\r\n')?'\r\n':'\n')+'\t{\r\n'.replace(/\r\n/g,s.includes('\r\n')?'\r\n':'\n')+'\t\treturn FALSE;','if (!AddReplaceBitmap (hbmImageWell))\n    {\n        ::DeleteObject(hbmImageWell);\n        return FALSE;');
+ return s;
+});
 // Only selected upstream sources, pinned and clean, with license.
 const vendor=['imgui.h','imgui_internal.h','imconfig.h','imstb_rectpack.h','imstb_textedit.h','imstb_truetype.h','imgui.cpp','imgui_draw.cpp','imgui_tables.cpp','imgui_widgets.cpp','backends/imgui_impl_dx9.h','backends/imgui_impl_dx9.cpp','backends/imgui_impl_win32.h','backends/imgui_impl_win32.cpp','LICENSE.txt'];
 for(const p of vendor)changes.set('ModernUI/imgui/'+p,fs.readFileSync(path.join(imgui,p)));

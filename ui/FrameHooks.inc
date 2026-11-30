@@ -39,6 +39,22 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
         if(button)page.SendMessage(WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),reinterpret_cast<LPARAM>(button->GetSafeHwnd()));
     };
     switch(command) {
+        case Chrome: {
+            ShowControlBar(&m_wndFileToolBar,value?FALSE:TRUE,FALSE);
+            if(value) {
+                ShowControlBar(&m_wndMapCtrlBar,FALSE,FALSE);
+                ShowControlBar(&m_wndObjectCtrlBar,FALSE,FALSE);
+                ShowControlBar(&m_wndEffectCtrlBar,FALSE,FALSE);
+                ShowControlBar(&m_wndFlyCtrlBar,FALSE,FALSE);
+            } else {
+                const int mode=doc->GetActiveMode();
+                ShowControlBar(&m_wndMapCtrlBar,mode==ID_VIEW_MAP,FALSE);
+                ShowControlBar(&m_wndObjectCtrlBar,mode==ID_VIEW_OBJECT,FALSE);
+                ShowControlBar(&m_wndEffectCtrlBar,mode==ID_VIEW_EFFECT,FALSE);
+                ShowControlBar(&m_wndFlyCtrlBar,mode==ID_VIEW_FLY,FALSE);
+            }
+            return;
+        }
         case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);return;
         case OpenMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_LOAD);return;
         case SaveMap:if(ready)fileAction(IDC_MAP_FILE_SAVE);return;
@@ -74,7 +90,15 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
         case BrushShape:showMapPage(IDC_MAP_TAB_TERRAIN);map->SetBrushShape(value==0?CTerrainAccessor::BRUSH_SHAPE_CIRCLE:CTerrainAccessor::BRUSH_SHAPE_SQUARE);break;
         case BrushType:{
             const DWORD modes[]={CTerrainAccessor::BRUSH_TYPE_UP,CTerrainAccessor::BRUSH_TYPE_DOWN,CTerrainAccessor::BRUSH_TYPE_PLATEAU,CTerrainAccessor::BRUSH_TYPE_NOISE,CTerrainAccessor::BRUSH_TYPE_SMOOTH};
-            if(value>=0&&value<5){showMapPage(IDC_MAP_TAB_TERRAIN);map->SetHeightEditing(true);map->SetBrushType(modes[value]);}break;
+            if(value>=0&&value<5){
+                showMapPage(IDC_MAP_TAB_TERRAIN);
+                auto& page=m_wndMapCtrlBar.m_pageTerrain;
+                page.CheckDlgButton(IDC_CHECK_HEIGHTBRUSH,BST_CHECKED);
+                page.CheckDlgButton(IDC_CHECK_TEXTUREBRUSH,BST_UNCHECKED);
+                page.CheckDlgButton(IDC_CHECK_WATERBRUSH,BST_UNCHECKED);
+                map->SetHeightEditing(true);map->SetTextureEditing(false);map->SetWaterEditing(false);map->SetAttrEditing(false);
+                map->SetBrushType(modes[value]);
+            }break;
         }
         case ChooseAsset:showMapPage(IDC_MAP_TAB_OBJECT);scene->ChangeCursor(static_cast<DWORD>(value));break;
     }

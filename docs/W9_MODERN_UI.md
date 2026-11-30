@@ -36,3 +36,5 @@ Restore source after closing editor:
 
 Restore checks hashes, refuses modified files, archives backups. Rebuild if desired. UI files are not automatically copied by the ordinary build script; explicit install step required.
 
+
+Legacy toolbar: the real source used UINT casts on HBITMAP in TBADDBITMAP/TBREPLACEBITMAP. UI staging now changes those to UINT_PTR, validates bitmap handles, uses LoadImage for all bitmap depths and releases failed replacements. Modern toolbar uses scalable vector glyphs plus text. Legacy toolbar/panels are hidden at modern startup, F12 restores active legacy tools. Old special dialogs remain accessible. Actual icon appearance still requires Windows visual acceptance.
