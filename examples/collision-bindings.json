@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "attributePolicy": "3d-painted",
+  "assets": {
+    "123456789": {
+      "collision": "assets/house.amphycol",
+      "basis": "render"
+    },
+    "987654321": {
+      "nonColliding": true,
+      "reason": "Decorative particle effect, no geometry"
+    }
+  }
+}
