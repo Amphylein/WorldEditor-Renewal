@@ -238,6 +238,7 @@ public:
 		virtual void	__ClearGarvage();
 		virtual void	__UpdateGarvage();
 
+		void QueueMapCell(WORD wCoordX, WORD wCoordY, WORD wCellCoordX, WORD wCellCoordY) override;
 		virtual bool	LoadTerrain (WORD wTerrainCoordX, WORD wTerrainCoordY, WORD wCellCoordX, WORD wCellCoordY);
 		virtual bool	LoadArea (WORD wAreaCoordX, WORD wAreaCoordY, WORD wCellCoordX, WORD wCellCoordY);
 		virtual void	UpdateAreaList (long lCenterX, long lCenterY);

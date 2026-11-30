@@ -1148,6 +1148,10 @@ bool CMapOutdoorAccessor::ResetToDefaultAttr()
 bool CMapOutdoorAccessor::Destroy()
 {
 	__DestroyProgressDialog();
+	// Join any loader work before deleting map-owned objects.
+	m_MapTerrainLoader.CancelAndWait();
+	assert(m_PendingMapCells.empty());
+	m_bNowAccessGarvage = FALSE;
 
 	stl_wipe (m_TerrainVector);
 	stl_wipe (m_TerrainDeleteVector);
@@ -1298,6 +1302,11 @@ void CMapOutdoorAccessor::__UpdateGarvage()
 	}
 
 	m_bNowAccessGarvage = TRUE;
+	struct ResetGarbageFlag
+	{
+		BOOL& flag;
+		~ResetGarbageFlag() { flag = FALSE; }
+	} resetGarbageFlag{m_bNowAccessGarvage};
 
 	const DWORD dwTerrainEraseInterval = 1000;
 	static DWORD dwEraseTime = timeGetTime();
@@ -1340,6 +1349,23 @@ void CMapOutdoorAccessor::__UpdateGarvage()
 	}
 
 	m_bNowAccessGarvage = FALSE;
+}
+
+// The editor owns CTerrainAccessor/CAreaAccessor instances directly.
+// Never put a pooled client CTerrain into its editable terrain vectors.
+void CMapOutdoorAccessor::QueueMapCell(WORD wCoordX, WORD wCoordY, WORD wCellCoordX, WORD wCellCoordY)
+{
+	if (!isTerrainLoaded(wCoordX, wCoordY))
+	{
+		if (!LoadTerrain(wCoordX, wCoordY, wCellCoordX, wCellCoordY))
+		{
+			TraceError("Editor terrain load failed: %u,%u", wCoordX, wCoordY);
+			return;
+		}
+	}
+	if (!isAreaLoaded(wCoordX, wCoordY) &&
+		!LoadArea(wCoordX, wCoordY, wCellCoordX, wCellCoordY))
+		TraceError("Editor area load failed: %u,%u", wCoordX, wCoordY);
 }
 
 bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD wCellCoordY)
