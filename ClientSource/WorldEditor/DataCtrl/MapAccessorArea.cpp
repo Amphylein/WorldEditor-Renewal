@@ -828,6 +828,8 @@ bool CAreaAccessor::__SaveAmbiences (const char* c_szPathName, const char* c_szF
 
 bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE * SavingFile)
 {
+	if (!SavingFile)
+		return false;
 	DWORD dwPlaneCount = 0;
 
     // Snapshot serializable bytes while the temporary owning object is alive.
@@ -900,7 +902,7 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 
 		if (!stTokenVectorMap.contains(szObjectName))
 		{
-			continue;
+			return false; // a declared object must not silently disappear
 		}
 
 		const CTokenVector & rVector = stTokenVectorMap[szObjectName];

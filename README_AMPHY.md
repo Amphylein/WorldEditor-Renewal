@@ -11,7 +11,8 @@ Bibliotheken. Wir erhalten den bestehenden Editor und erweitern ihn schrittweise
   Projektvorbereitung vorhanden.
 - W2: Debug x64 Projektkandidat (NICHT kompiliert). Weitere API/ABI-,
   Renderer- und Linker-Anpassungen sind offen.
-- W3–W13: Roadmap, noch nicht implementiert.
+- W3 begonnen: abgesicherter Legacy-Attributcodec und gestagter M2CD-Export; erste x64-Linkernamen angepasst. Der Editor selbst ist noch nicht nativ gebaut.
+- W4–W13: Roadmap, noch nicht implementiert.
 - 8 Preflight- und 12 Projektvorbereitungs-Assertions in isolierter JS-
   Ausführung bestanden. Zusätzlich echte Projekt-/Solution-Texte geprüft:
   alle zwölf benötigten Zielprojekte besitzen Debug|x64 und passende
@@ -71,6 +72,47 @@ lokal sichern; private Quelltexte und Binlogs nicht öffentlich hochladen.
 Der Projektkandidat ist eine Ausgangsbasis, nicht ein fertiger Port.
 EterBase/Filename.h aus dem Fork wird ausdrücklich nicht über die Client-
 Version kopiert. Unterschiede getrennt prüfen.
+
+## W3: Legacy-Dateisicherheit und Tests
+
+Neue Dateien: DataCtrl/LegacyAttrCodec.h und SafeFileOutput.h. Die
+attr.atr-Header/Payload-Semantik bleibt unverändert. Beim neuen Terrain
+wird ein bestehendes attr.atr bewusst nicht überschrieben; normale Saves
+ersetzen erst nach erfolgreichem Schreiben und Flush/Close. Der Reset
+liest und validiert die vollständige bestehende Datei auf Disk, löscht
+wie vorher nur das obere Nibble, propagiert Fehler. Das betrifft nicht
+server_attr. Es ist eine Absicherung pro Datei, keine atomare
+Transaktion über die vollständige Map. Reset mehrerer Sektoren kann bei
+späterem Fehler bereits frühere Sektoren geändert haben.
+
+M2CD: temporäre Ausgabe, Fehler aus Sektoren werden propagiert, keine
+Publikation bei unvollständigem Write. Kollisionsrecords werden vor
+Freigabe der temporären Besitzer kopiert. Deklarierte fehlende oder
+malforme Objektzeilen werden abgelehnt; Dezimalwerte für Rotation und
+HeightBias werden nicht abgeschnitten. Legacy M2CD bleibt auf die
+verifizierten alten Sphere/Plane/Cylinder-Records beschränkt; andere
+Instanztypen führen zum Fehler, nicht zu einem defekten Count. Fehlende
+Properties/MDATR können weiterhin gemäß altem Code übersprungen werden.
+M2CD ist noch nicht als vollständig oder serverkompatibel abgenommen.
+Der alte fehlerhafte Debug-Readback wurde entfernt; ein unabhängiger
+Format-/Semantikvergleich bleibt offen.
+
+Portable C++-Fixture wurde tatsächlich ausgeführt (GCC 14.2.0, Linux,
+C++20, -Wall -Wextra -Werror -pedantic, ASan/UBSan). Die getesteten
+Header- und Testdateien wurden per Git-Blob-SHA mit dem gepushten Stand
+abgeglichen. Windows/MFC/Win32-Dateisicherung und echter M2CD-Export sind
+noch nicht ausgeführt.
+
+Windows Developer PowerShell, getrennt vom Editor:
+~~~powershell
+cl /nologo /std:c++20 /EHsc /W4 tests\legacy-attr-codec.cpp /Fe:legacy-attr-test.exe
+.\legacy-attr-test.exe
+~~~
+
+Die Linkernamen für Granny 2.11.8, Miles, SpeedTree und CryptoPP
+wurden im x64-Zweig an den lokalen Client-Bibliotheksaufbau angepasst.
+Ob die lokal installierten x64-Bibliotheken einschließlich ILU/Python
+tatsächlich passen, muss der native Build beweisen.
 
 ## Weiterentwicklung
 - [Roadmap W1–W13](docs/ROADMAP.md)

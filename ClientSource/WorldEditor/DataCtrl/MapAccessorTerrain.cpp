@@ -5,6 +5,7 @@
 #include "SafeFileOutput.h"
 #include "LegacyAttrCodec.h"
 #include <cstring>
+#include <memory>
 #include <fcntl.h>
 //#include <dxtlib.h>
 #include <il/il.h>
@@ -1720,8 +1721,9 @@ bool CTerrainAccessor::RAW_LoadAndSaveDefaultAttrMap (const std::string & c_rstr
         FILE* file = nullptr;
         if (_wfopen_s(&file, path.c_str(), L"rb") != 0 || !file)
             return false;
-        const bool read = AmphyEditor::ReadAttr(file, ATTRMAP_XSIZE, ATTRMAP_YSIZE, data);
-        const bool closed = fclose(file) == 0;
+        std::unique_ptr<FILE, decltype(&fclose)> input(file, &fclose);
+        const bool read = AmphyEditor::ReadAttr(input.get(), ATTRMAP_XSIZE, ATTRMAP_YSIZE, data);
+        const bool closed = fclose(input.release()) == 0;
         if (!read || !closed)
             return false;
 

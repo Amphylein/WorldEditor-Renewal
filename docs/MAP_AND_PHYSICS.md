@@ -5,7 +5,7 @@ CTerrainAccessor::SaveAttrMap writes sector attr.atr (magic 2634,
 width/height WORDs and byte grid); CMapManagerAccessor::SaveCollisionData
 writes M2CD and area collision records. MapFilePage's collision button
 saves .mdc; its attribute button resets attributes after confirmation.
-These are not a direct server_attr writer and not AMPHYCOL.
+These are not a direct server_attr writer and not AMPHYCOL. W3 now stages these legacy files before publish and validates the attr.atr input; M2CD export rejects unsupported record kinds. These changes do not introduce a new server format or complete map-level transactions.
 
 ## One authoritative editable map
 Stable map ID, project version, unit cm, right-handed Z-up, explicit map

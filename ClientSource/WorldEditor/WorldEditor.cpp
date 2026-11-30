@@ -16,8 +16,14 @@
 #pragma comment(linker, "/NODEFAULTLIB:libci.lib")
 
 #pragma comment( lib, "python27.lib" )
+#ifdef _WIN64
+// Match the local x64 client dependency naming; native ABI verification is required.
+#pragma comment(lib, "granny2.11.8.0.lib")
+#pragma comment(lib, "mss64.lib")
+#else
 #pragma comment( lib, "granny2.lib" )
 #pragma comment( lib, "mss32.lib" )
+#endif
 
 #pragma comment( lib, "DevIL.lib" )
 #pragma comment( lib, "ILU.lib" )
@@ -34,12 +40,20 @@
 #pragma comment( lib, "winmm.lib" )
 #pragma comment( lib, "imm32.lib" )
 
+#ifdef _WIN64
+#pragma comment(lib, "SpeedTreeRT.lib")
+#else
 #pragma comment( lib, "speedtree_static_Win32.lib" )
+#endif
 
 //#pragma comment( lib, "ws2_32.lib" )
 //#pragma comment( lib, "wsock32.lib" )
 
+#ifdef _WIN64
+#include <cryptopp/cryptoppLibLink.h>
+#else
 #pragma comment( lib, "cryptlib_Win32.lib" )
+#endif
 
 #ifdef _DEBUG
 	#define new DEBUG_NEW
@@ -126,7 +140,7 @@ void PackInitialize (const char* c_pszFolder)
 	CEterPackManager::Instance().RegisterRootPack ((stFolder + std::string ("root")).c_str());
 	CEterPackManager::Instance().SetSearchMode (CEterPackManager::SEARCH_FILE_FIRST);
 	//CEterPackManager::Instance().SetRelativePathMode();
-	CSoundData::SetPackMode();	// Miles ÆÄÀÏ Äİ¹éÀ» ¼ÂÆÃÇØ Áà¾ß ÇÑ´Ù.
+	CSoundData::SetPackMode();	// Miles íŒŒì¼ ì½œë°±ì„ ì…‹íŒ…í•´ ì¤˜ì•¼ í•œë‹¤.
 }
 
 BOOL CWorldEditorApp::InitInstance()
@@ -173,7 +187,7 @@ BOOL CWorldEditorApp::InitInstance()
 
 	////////////////////////////////////////////////////////////////////
 	//// Specialize Code Start
-	// NOTE : PropertyManager¿¡ USE_PACK ¸ğµåÀÎÁö ¼³Á¤ÇÑ´Ù. - [levites]
+	// NOTE : PropertyManagerì— USE_PACK ëª¨ë“œì¸ì§€ ì„¤ì •í•œë‹¤. - [levites]
 	if (CEterPackManager::SEARCH_FILE_FIRST == CEterPackManager::Instance().GetSearchMode())
 	{
 		CPropertyManager::Instance().Initialize (NULL);

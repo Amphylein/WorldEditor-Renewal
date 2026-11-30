@@ -2,6 +2,7 @@
 #include "MapAccessorOutdoor.h"
 #include "MapAccessorTerrain.h"
 #include <memory>
+#include <filesystem>
 #include "NonPlayerCharacterInfo.h"
 #include "../Dialog/MapArrangeHeightProgressDialog.h"
 #include "../MainFrm.h"
@@ -1122,23 +1123,15 @@ bool CMapOutdoorAccessor::ResetToDefaultAttr()
 		{
 			pTerrainAccessor->SetCoordinate (usX, usY);
 
-			char szTerrainFolder[256];
-			DWORD ulID = (DWORD) (usX) * 1000L + (DWORD) (usY);
-			sprintf (szTerrainFolder, "%s\\%06u", m_strName.c_str(), ulID);
-
-			struct _stat sb;
-
-			if (0 != _stat (szTerrainFolder, &sb))
-			{
-				LogBoxf ("[ERROR] ResetToDefaultAttr: Initialization failed: Directory does not exist. Dir: [%s].", szTerrainFolder);
-				return false;
-			}
-
-			if (! (sb.st_mode & _S_IFDIR))
-			{
-				LogBoxf ("[ERROR] ResetToDefaultAttr: Initialization failed: A file with this name already exists. Name: [%s].", szTerrainFolder);
-				return false;
-			}
+            char sector[16]{};
+            snprintf(sector, sizeof(sector), "%06lu", static_cast<unsigned long>(usX) * 1000UL + usY);
+            std::error_code ec;
+            const auto directory = std::filesystem::path(m_strName) / sector;
+            if (!std::filesystem::is_directory(directory, ec) || ec)
+            {
+                LogBoxf("[ERROR] ResetToDefaultAttr: Invalid sector directory (%u,%u).", unsigned(usX), unsigned(usY));
+                return false;
+            }
 
 			if (!pTerrainAccessor->RAW_LoadAndSaveDefaultAttrMap (m_strName))
 			{
