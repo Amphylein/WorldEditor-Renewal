@@ -28,6 +28,13 @@ try {
     $Native = Join-Path $Root 'build-editor-tools'
     Run 'cmake.exe' @('-S',(Join-Path $Root 'native'),'-B',$Native,'-A','x64',"-DM2PHYSICS_ROOT=$AC")
     Run 'cmake.exe' @('--build',$Native,'--config','Release','--target','AmphyEditorCollisionDump','AmphyEditorMapCompile','AmphyEditorPhysicsBridge','AmphyColTool','CollisionGeneratorTool')
+    $Compiler = Get-ChildItem -LiteralPath $Native -Recurse -Filter 'amphy-editor-map-compile.exe' | Where-Object { $_.Directory.Name -eq 'Release' } | Select-Object -First 1
+    if (!$Compiler) { throw 'Native map compiler not found after build' }
+    $OldCompiler = $env:AMPHY_EDITOR_MAP_COMPILER
+    try {
+        $env:AMPHY_EDITOR_MAP_COMPILER = $Compiler.FullName
+        Run 'node.exe' @('--test','tools/map-pipeline.test.js')
+    } finally { $env:AMPHY_EDITOR_MAP_COMPILER = $OldCompiler }
     Run 'msbuild.exe' @((Join-Path $Staged 'WorldEditor.vcxproj'),'/m','/p:Configuration=Debug','/p:Platform=x64',"/p:SolutionDir=$Client/","/bl:$Root\WorldEditor-build.binlog")
     Get-ChildItem -LiteralPath $Native -Recurse -File | Where-Object { $_.Name -match '^(amphy-editor-.*\.(exe|dll)|amphycol-converter.exe|m2-collision-generator.exe)$' } | Select-Object FullName
     Get-ChildItem -LiteralPath (Join-Path $Client 'bin') -Recurse -Filter '*WorldEditor*.exe' | Select-Object FullName
