@@ -318,6 +318,11 @@ void CMainFrame::UpdateStatusBar (float fx, float fy, float fz)
 
 BOOL CMainFrame::OnCmdMsg (UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)
 {
+    // Do not let legacy menu accelerators mutate a playtest scene.
+    if(!pHandlerInfo && nCode==CN_COMMAND) {
+        auto* doc=static_cast<CWorldEditorDoc*>(GetActiveDocument());
+        if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive())return TRUE;
+    }
 	if (pHandlerInfo == NULL)
 	{
 		CCmdUI *pCmdUI = (CCmdUI*)pExtra;

@@ -292,7 +292,7 @@ class CMapManagerAccessor : public CMapManager
 			m_wNewMapSizeY = wNewMapSizeY;
 		}
 
-		bool CreateNewOutdoorMap();
+		bool CreateNewOutdoorMap(bool absoluteZ=false);
 
 		BOOL GetEditArea (CAreaAccessor** ppAreaAccessor);
 		BOOL GetArea (const BYTE & c_ucAreaNum, CAreaAccessor** ppAreaAccessor);

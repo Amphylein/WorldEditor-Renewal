@@ -32,7 +32,34 @@ bool overPanel(HWND hwnd,UINT msg,LPARAM lp) {
 }
 bool assetRefresh=true;
 char assetSearch[160]{}, sceneSearch[160]{};
-void post(Command c,LPARAM value=0) { if(host) ::PostMessageW(host,CommandMessage,c,value); }
+bool newMapRequested=false, newMapPending=false;
+NewMapRequest newMap, pendingMap;
+void post(Command c,LPARAM value=0) {
+    if(c==NewMap){newMapRequested=true;return;}
+    if(host) ::PostMessageW(host,CommandMessage,c,value);
+}
+void newMapDialog() {
+    if(newMapRequested){ImGui::OpenPopup("Create map");newMapRequested=false;}
+    if(ImGui::BeginPopupModal("Create map",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::InputText("Map directory name",newMap.name,sizeof(newMap.name));
+        ImGui::InputInt("Sectors X",&newMap.x);ImGui::InputInt("Sectors Y",&newMap.y);
+        ImGui::Checkbox("Jolt / absolute Z",&newMap.jolt);
+        ImGui::TextWrapped("New maps reference existing terrain textures and environment files. Select those in the following dialogs.");
+        const auto name=std::string(newMap.name);
+        const bool valid=!name.empty()&&name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos
+            &&newMap.x>=1&&newMap.x<=256&&newMap.y>=1&&newMap.y<=256
+            &&(!newMap.jolt||newMap.x*newMap.y<=64);
+        if(newMap.jolt)ImGui::TextDisabled("Current compiler: maximum 64 sectors in total.");
+        ImGui::BeginDisabled(!valid||newMapPending);
+        if(ImGui::Button("Create",ImVec2(130,0))){
+            pendingMap=newMap;newMapPending=true;
+            post(CreateMap);ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();if(ImGui::Button("Cancel",ImVec2(130,0)))ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
 bool contains(const std::string& value,const char* pattern) {
     auto lower=[](unsigned char c){return static_cast<char>(std::tolower(c));};
     std::string a=value,b=pattern;
@@ -142,6 +169,10 @@ void layout() {
     ImGui::DockSpaceOverViewport(id,v,flags);
 }
 }
+bool TakeNewMapRequest(NewMapRequest& request){
+    if(!newMapPending)return false;
+    request=pendingMap;newMapPending=false;return true;
+}
 bool Enabled() {
     if(!checkedEnvironment) {
         wchar_t value[32]{};GetEnvironmentVariableW(L"AMPHY_EDITOR_UI",value,32);
@@ -153,7 +184,7 @@ bool Ready(){return ctx!=nullptr;}
 void ToggleEnabled(){enabled=!Enabled();if(!enabled)Shutdown();}
 void Shutdown() {
     if(ctx) { ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(ctx);ctx=nullptr; }
-    host=nullptr;panelRects.clear();mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
+    host=nullptr;newMapRequested=false;newMapPending=false;panelRects.clear();mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
 }
 void BeforeReset(){if(ctx){ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_InvalidateDeviceObjects();}}
 bool CaptureKeyboard(){return Enabled()&&ctx&&ImGui::GetIO().WantCaptureKeyboard;}
@@ -198,6 +229,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
     panelRects.clear();
     if(!playing)toolbar(ready);
     layout();
+    if(!playing)newMapDialog();
     if(playing) {
         if(ImGui::Begin("Playtest")) {
             panelRect();const auto& p=scene->PlaytestState();
@@ -223,7 +255,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         button("File settings",MapFile);button("Terrain",Terrain,ready);button("Objects",Properties,ready);
         button("Environment",Environment,ready);button("Attributes",Attributes,ready);
         button("Toggle legacy panels",LegacyPanel);
-        ImGui::TextWrapped("F12 switches between modern and legacy UI.");
+        ImGui::TextWrapped("F12 switches between modern and legacy UI. Specialist legacy panels remain optional.");
     } ImGui::End();
     if(ImGui::Begin("Scene hierarchy")) {
         panelRect();

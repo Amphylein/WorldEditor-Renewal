@@ -51,6 +51,7 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
     switch(command) {
         case Chrome: {
             ShowControlBar(&m_wndFileToolBar,value?FALSE:TRUE,FALSE);
+            ShowControlBar(&m_wndStatusBar,value?FALSE:TRUE,FALSE);
             if(value) {
                 ShowControlBar(&m_wndMapCtrlBar,FALSE,FALSE);
                 ShowControlBar(&m_wndObjectCtrlBar,FALSE,FALSE);
@@ -64,6 +65,16 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
                 ShowControlBar(&m_wndFlyCtrlBar,mode==ID_VIEW_FLY,FALSE);
             }
             return;
+        }
+        case CreateMap:{
+            NewMapRequest request;
+            if(!map||!TakeNewMapRequest(request))return;
+            if(request.x<1||request.x>256||request.y<1||request.y>256)return;
+            map->SetNewMapName(request.name);
+            map->SetNewMapSizeX(static_cast<WORD>(request.x));
+            map->SetNewMapSizeY(static_cast<WORD>(request.y));
+            map->CreateNewOutdoorMap(request.jolt);
+            hideMapPage();return;
         }
         case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);hideMapPage();return;
         case OpenMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_LOAD);hideMapPage();return;
@@ -97,7 +108,7 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
         case BrushSize:if(value>=0&&value<=255)map->SetBrushSize(static_cast<BYTE>(value));break;
         case BrushSizeY:if(value>=0&&value<=255)map->SetBrushSizeY(static_cast<BYTE>(value));break;
         case BrushStrength:if(value>=0&&value<=255)map->SetBrushStrength(static_cast<BYTE>(value));break;
-        case BrushShape:showMapPage(IDC_MAP_TAB_TERRAIN);map->SetBrushShape(value==0?CTerrainAccessor::BRUSH_SHAPE_CIRCLE:CTerrainAccessor::BRUSH_SHAPE_SQUARE);break;
+        case BrushShape:showMapPage(IDC_MAP_TAB_TERRAIN);map->SetBrushShape(value==0?CTerrainAccessor::BRUSH_SHAPE_CIRCLE:CTerrainAccessor::BRUSH_SHAPE_SQUARE);hideMapPage();break;
         case BrushType:{
             const DWORD modes[]={CTerrainAccessor::BRUSH_TYPE_UP,CTerrainAccessor::BRUSH_TYPE_DOWN,CTerrainAccessor::BRUSH_TYPE_PLATEAU,CTerrainAccessor::BRUSH_TYPE_NOISE,CTerrainAccessor::BRUSH_TYPE_SMOOTH};
             if(value>=0&&value<5){
@@ -107,7 +118,7 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
                 page.CheckDlgButton(IDC_CHECK_TEXTUREBRUSH,BST_UNCHECKED);
                 page.CheckDlgButton(IDC_CHECK_WATERBRUSH,BST_UNCHECKED);
                 map->SetHeightEditing(true);map->SetTextureEditing(false);map->SetWaterEditing(false);map->SetAttrEditing(false);
-                map->SetBrushType(modes[value]);
+                map->SetBrushType(modes[value]);hideMapPage();
             }break;
         }
         case ChooseAsset:showMapPage(IDC_MAP_TAB_OBJECT);scene->ChangeCursor(static_cast<DWORD>(value));hideMapPage();break;

@@ -1,7 +1,6 @@
 // GPL-3.0. Checked incremental W8 update; no restaging, no SDK overwrite.
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const assert=require('node:assert/strict');
 const edits=[
   {
     "path": "DataCtrl/EditorPhysicsAbi.h",
@@ -71,7 +70,7 @@ const edits=[
   {
     "path": "ModernUI/ModernUI.h",
     "old": "ChooseAsset, Chrome };",
-    "new": "ChooseAsset, Chrome, PlayStart, PlayStop };"
+    "new": "ChooseAsset, Chrome, PlayStart, PlayStop, CreateMap };"
   },
   {
     "path": "ModernUI/ModernUI.cpp",
@@ -81,7 +80,7 @@ const edits=[
   {
     "path": "ModernUI/ModernUI.cpp",
     "old": "    panelRects.clear();toolbar(ready);layout();",
-    "new": "    panelRects.clear();\n    if(!playing)toolbar(ready);\n    layout();\n    if(playing) {\n        if(ImGui::Begin(\"Playtest\")) {\n            panelRect();const auto& p=scene->PlaytestState();\n            ImGui::TextColored(ImVec4(.4f,.9f,.6f,1),\"Jolt ground controller active\");\n            ImGui::Text(\"Position %.1f / %.1f / %.1f cm\",p.x,p.y,p.z);\n            ImGui::Text(\"Capsule radius %.1f, height %.1f cm\",p.radius,2*(p.radius+p.halfHeight));\n            ImGui::Text(\"Grounded %s | Blocked %s\",(p.flags&AmphyEditor::PlayGrounded)?\"yes\":\"no\",(p.flags&AmphyEditor::PlayBlocked)?\"yes\":\"no\");\n            ImGui::Text(\"Step %s | Slide %s | Drop rejected %s\",(p.flags&AmphyEditor::PlayStepUp)?\"yes\":\"no\",(p.flags&AmphyEditor::PlaySlide)?\"yes\":\"no\",(p.flags&AmphyEditor::PlayDropRejected)?\"yes\":\"no\");\n            ImGui::TextWrapped(\"WASD / arrows, Shift sprint, Esc stop. Map editing disabled.\");\n            button(\"Stop playtest\",PlayStop);\n        } ImGui::End();\n        ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());return;\n    }"
+    "new": "    panelRects.clear();\n    if(!playing)toolbar(ready);\n    layout();\n    if(!playing)newMapDialog();\n    if(playing) {\n        if(ImGui::Begin(\"Playtest\")) {\n            panelRect();const auto& p=scene->PlaytestState();\n            ImGui::TextColored(ImVec4(.4f,.9f,.6f,1),\"Jolt ground controller active\");\n            ImGui::Text(\"Position %.1f / %.1f / %.1f cm\",p.x,p.y,p.z);\n            ImGui::Text(\"Capsule radius %.1f, height %.1f cm\",p.radius,2*(p.radius+p.halfHeight));\n            ImGui::Text(\"Grounded %s | Blocked %s\",(p.flags&AmphyEditor::PlayGrounded)?\"yes\":\"no\",(p.flags&AmphyEditor::PlayBlocked)?\"yes\":\"no\");\n            ImGui::Text(\"Step %s | Slide %s | Drop rejected %s\",(p.flags&AmphyEditor::PlayStepUp)?\"yes\":\"no\",(p.flags&AmphyEditor::PlaySlide)?\"yes\":\"no\",(p.flags&AmphyEditor::PlayDropRejected)?\"yes\":\"no\");\n            ImGui::TextWrapped(\"WASD / arrows, Shift sprint, Esc stop. Map editing disabled.\");\n            button(\"Stop playtest\",PlayStop);\n        } ImGui::End();\n        ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());return;\n    }"
   },
   {
     "path": "ModernUI/ModernUI.cpp",
@@ -127,6 +126,76 @@ const edits=[
     "path": "WorldEditorView.cpp",
     "old": "    if (pMsg->hwnd==GetSafeHwnd() && pMsg->message>=WM_KEYFIRST",
     "new": "    if(m_bInitialized&&pMsg->message>=WM_KEYFIRST&&pMsg->message<=WM_KEYLAST) {\n        auto* doc=GetDocument();\n        if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive()) {\n            if(pMsg->message==WM_KEYDOWN&&pMsg->wParam==VK_ESCAPE)doc->GetSceneMap()->StopPlaytest();\n            return TRUE;\n        }\n    }\n    if (pMsg->hwnd==GetSafeHwnd() && pMsg->message>=WM_KEYFIRST"
+  },
+  {
+    "path": "DataCtrl/MapManagerAccessor.h",
+    "old": "bool CreateNewOutdoorMap();",
+    "new": "bool CreateNewOutdoorMap(bool absoluteZ=false);"
+  },
+  {
+    "path": "DataCtrl/MapManagerAccessor.cpp",
+    "old": "bool CMapManagerAccessor::CreateNewOutdoorMap()",
+    "new": "bool CMapManagerAccessor::CreateNewOutdoorMap(bool absoluteZ)"
+  },
+  {
+    "path": "DataCtrl/MapManagerAccessor.cpp",
+    "old": "        const auto destination = fs::absolute(fs::path(m_strNewMapName));",
+    "new": "        if (absoluteZ && static_cast<unsigned int>(m_wNewMapSizeX)*m_wNewMapSizeY > 64)\n            throw std::runtime_error(\"Current Jolt compiler supports at most 64 terrain sectors.\");\n        const auto destination = fs::absolute(fs::path(m_strNewMapName));"
+  },
+  {
+    "path": "DataCtrl/MapManagerAccessor.cpp",
+    "old": "        for (unsigned int y = 0; y < m_wNewMapSizeY; ++y)",
+    "new": "        if (absoluteZ)\n        {\n            WriteNewMapText(staging / \"amphy-editor-mode.txt\", \"absolute-z-v1\\n\");\n            WriteNewMapText(staging / \"collision-bindings.json\",\n                \"{\\\"version\\\":1,\\\"attributePolicy\\\":\\\"3d-painted\\\",\\\"assets\\\":{}}\\n\");\n        }\n        for (unsigned int y = 0; y < m_wNewMapSizeY; ++y)"
+  },
+  {
+    "path": "ModernUI/ModernUI.h",
+    "old": "struct Asset { DWORD crc; std::string name; };",
+    "new": "struct Asset { DWORD crc; std::string name; };\nstruct NewMapRequest { char name[49]{}; int x=1,y=1; bool jolt=true; };\nbool TakeNewMapRequest(NewMapRequest& request);"
+  },
+  {
+    "path": "ModernUI/ModernUI.cpp",
+    "old": "void post(Command c,LPARAM value=0) { if(host) ::PostMessageW(host,CommandMessage,c,value); }",
+    "new": "bool newMapRequested=false, newMapPending=false;\nNewMapRequest newMap, pendingMap;\nvoid post(Command c,LPARAM value=0) {\n    if(c==NewMap){newMapRequested=true;return;}\n    if(host) ::PostMessageW(host,CommandMessage,c,value);\n}\nvoid newMapDialog() {\n    if(newMapRequested){ImGui::OpenPopup(\"Create map\");newMapRequested=false;}\n    if(ImGui::BeginPopupModal(\"Create map\",nullptr,ImGuiWindowFlags_AlwaysAutoResize)) {\n        ImGui::InputText(\"Map directory name\",newMap.name,sizeof(newMap.name));\n        ImGui::InputInt(\"Sectors X\",&newMap.x);ImGui::InputInt(\"Sectors Y\",&newMap.y);\n        ImGui::Checkbox(\"Jolt / absolute Z\",&newMap.jolt);\n        ImGui::TextWrapped(\"New maps reference existing terrain textures and environment files. Select those in the following dialogs.\");\n        const auto name=std::string(newMap.name);\n        const bool valid=!name.empty()&&name.find_first_not_of(\"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-\")==std::string::npos\n            &&newMap.x>=1&&newMap.x<=256&&newMap.y>=1&&newMap.y<=256\n            &&(!newMap.jolt||newMap.x*newMap.y<=64);\n        if(newMap.jolt)ImGui::TextDisabled(\"Current compiler: maximum 64 sectors in total.\");\n        ImGui::BeginDisabled(!valid||newMapPending);\n        if(ImGui::Button(\"Create\",ImVec2(130,0))){\n            pendingMap=newMap;newMapPending=true;\n            post(CreateMap);ImGui::CloseCurrentPopup();\n        }\n        ImGui::EndDisabled();\n        ImGui::SameLine();if(ImGui::Button(\"Cancel\",ImVec2(130,0)))ImGui::CloseCurrentPopup();\n        ImGui::EndPopup();\n    }\n}"
+  },
+  {
+    "path": "ModernUI/ModernUI.cpp",
+    "old": "bool Enabled() {",
+    "new": "bool TakeNewMapRequest(NewMapRequest& request){\n    if(!newMapPending)return false;\n    request=pendingMap;newMapPending=false;return true;\n}\nbool Enabled() {"
+  },
+  {
+    "path": "ModernUI/ModernUI.cpp",
+    "old": "    host=nullptr;panelRects.clear();",
+    "new": "    host=nullptr;newMapRequested=false;newMapPending=false;panelRects.clear();"
+  },
+  {
+    "path": "ModernUI/ModernUI.cpp",
+    "old": "        ImGui::TextWrapped(\"F12 switches between modern and legacy UI.\");",
+    "new": "        ImGui::TextWrapped(\"F12 switches between modern and legacy UI. Specialist legacy panels remain optional.\");"
+  },
+  {
+    "path": "MainFrm.cpp",
+    "old": "        case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);hideMapPage();return;",
+    "new": "        case CreateMap:{\n            NewMapRequest request;\n            if(!map||!TakeNewMapRequest(request))return;\n            if(request.x<1||request.x>256||request.y<1||request.y>256)return;\n            map->SetNewMapName(request.name);\n            map->SetNewMapSizeX(static_cast<WORD>(request.x));\n            map->SetNewMapSizeY(static_cast<WORD>(request.y));\n            map->CreateNewOutdoorMap(request.jolt);\n            hideMapPage();return;\n        }\n        case NewMap:showMapPage(IDC_MAP_TAB_FILE);fileAction(IDC_MAP_FILE_NEW);hideMapPage();return;"
+  },
+  {
+    "path": "MainFrm.cpp",
+    "old": "            ShowControlBar(&m_wndFileToolBar,value?FALSE:TRUE,FALSE);",
+    "new": "            ShowControlBar(&m_wndFileToolBar,value?FALSE:TRUE,FALSE);\n            ShowControlBar(&m_wndStatusBar,value?FALSE:TRUE,FALSE);"
+  },
+  {
+    "path": "MainFrm.cpp",
+    "old": "case BrushShape:showMapPage(IDC_MAP_TAB_TERRAIN);map->SetBrushShape(value==0?CTerrainAccessor::BRUSH_SHAPE_CIRCLE:CTerrainAccessor::BRUSH_SHAPE_SQUARE);break;",
+    "new": "case BrushShape:showMapPage(IDC_MAP_TAB_TERRAIN);map->SetBrushShape(value==0?CTerrainAccessor::BRUSH_SHAPE_CIRCLE:CTerrainAccessor::BRUSH_SHAPE_SQUARE);hideMapPage();break;"
+  },
+  {
+    "path": "MainFrm.cpp",
+    "old": "                map->SetBrushType(modes[value]);",
+    "new": "                map->SetBrushType(modes[value]);hideMapPage();"
+  },
+  {
+    "path": "MainFrm.cpp",
+    "old": "BOOL CMainFrame::OnCmdMsg (UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)\n{",
+    "new": "BOOL CMainFrame::OnCmdMsg (UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)\n{\n    // Do not let legacy menu accelerators mutate a playtest scene.\n    if(!pHandlerInfo && nCode==CN_COMMAND) {\n        auto* doc=static_cast<CWorldEditorDoc*>(GetActiveDocument());\n        if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive())return TRUE;\n    }"
   }
 ];
 const rootArg=process.argv[2];if(!rootArg)throw Error('Usage: node tools/install-playtest.js <AC_work-editor-test>');

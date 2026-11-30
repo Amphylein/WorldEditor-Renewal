@@ -34,3 +34,13 @@ stairs, safe edge, stop/restart, focus loss, stale scene, map switch,
 no changes to saved inputs, old bridge rejects play. Native smoke extended
 for spawn, velocity bounds, movement, world replacement; no native execution
 here. Existing map switch accepted locally by user, not independently run.
+
+## ImGui map creation
+New map now opens an ImGui name/dimensions/mode dialog, Jolt selected by default.
+The existing native asset file pickers remain for TextureSet and environment.
+The new blank-map transaction writes absolute-z-v1 and empty collision bindings
+only when requested, before publication. 64-sector current compiler limit.
+Open the resulting map and compile using the generated bindings; then load the
+verified scene. No auto-compile yet. Legacy New Map still defaults to legacy.
+The modern toolbar/status bar and routine map actions hide old panels; full
+legacy migration and native menu removal are still open.

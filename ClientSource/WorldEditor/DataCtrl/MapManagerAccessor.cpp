@@ -1208,7 +1208,7 @@ void WriteBlankMapSector(const fs::path& sector, const std::string& areaName)
 }
 }
 
-bool CMapManagerAccessor::CreateNewOutdoorMap()
+bool CMapManagerAccessor::CreateNewOutdoorMap(bool absoluteZ)
 {
     fs::path staging;
     bool ownsStaging = false;
@@ -1220,6 +1220,8 @@ bool CMapManagerAccessor::CreateNewOutdoorMap()
             m_wNewMapSizeX > MAX_MAPSIZE || m_wNewMapSizeY > MAX_MAPSIZE)
             throw std::runtime_error("Invalid map name or dimensions (1..256 sectors per axis).");
 
+        if (absoluteZ && static_cast<unsigned int>(m_wNewMapSizeX)*m_wNewMapSizeY > 64)
+            throw std::runtime_error("Current Jolt compiler supports at most 64 terrain sectors.");
         const auto destination = fs::absolute(fs::path(m_strNewMapName));
         if (fs::exists(destination))
             throw std::runtime_error("Map folder already exists. Choose a new name; existing maps are not overwritten.");
@@ -1269,6 +1271,12 @@ bool CMapManagerAccessor::CreateNewOutdoorMap()
             "\nBasePosition\t0\t0\nTextureSet\ttextureset\\" + texture +
             "\nEnvironment\t" + environment + "\n");
 
+        if (absoluteZ)
+        {
+            WriteNewMapText(staging / "amphy-editor-mode.txt", "absolute-z-v1\n");
+            WriteNewMapText(staging / "collision-bindings.json",
+                "{\"version\":1,\"attributePolicy\":\"3d-painted\",\"assets\":{}}\n");
+        }
         for (unsigned int y = 0; y < m_wNewMapSizeY; ++y)
             for (unsigned int x = 0; x < m_wNewMapSizeX; ++x)
             {
