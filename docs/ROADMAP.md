@@ -59,3 +59,6 @@ Don't replace originals without a recoverable export path and fixture tests.
 ## Vegetation follow-up (V1–V10)
 
 See [SpeedTree fix and SDK 4.1 guide](SPEEDTREE_FIX.md) and the [shared vegetation roadmap](https://github.com/Amphylein/AC_work/blob/feature/advanced-3d-physics/README_VEGETATION.md). V1 can unblock W3; V2–V10 follow the playable 3D physics and map pipeline. No SDK replacement or modern vegetation renderer is implemented yet.
+
+## W9 staged UI migration
+See [W9_MODERN_UI.md](W9_MODERN_UI.md). W9.1–W9.3 first source candidate, W9.4 read-only hierarchy/inspector, W9.5 property search, W9.7 basic brush tools, W9.8/10 build and physics controls. W9.6 gizmos, W9.9 full timeline, W9.11 W8 integration, W9.12 removal of MFC remain open. Local native build and GUI acceptance pending.
