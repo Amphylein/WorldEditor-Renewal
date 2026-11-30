@@ -41,7 +41,7 @@ No solution modifications outside the staged project; no automatic deletion.
 See README_AMPHY.md for dependency preflight details and W2 caveats.
 
 Native output targets:
-- amphy-editor-physics.dll (ABI v2; must match this editor revision)
+- amphy-editor-physics.dll (ABI v3; must match this editor revision)
 - amphy-editor-map-compile.exe
 - amphy-editor-collision-dump.exe
 - amphycol-converter.exe and m2-collision-generator.exe
@@ -95,9 +95,12 @@ the original authoring folder. Do not use a generated build folder as input.
    local GR2 and same-stem AMPHYCOL in renderer basis.
 3. In the loaded map, Ctrl+Shift+F7, select the local physics DLL and then
    build-001/client/amphy_test_map/map.amphycol. This activates the complete
-   compiled collision scene. Use only a fresh scene for the current map;
-   the current bridge checks map name but does not independently hash
-   current editor geometry at load.
+   compiled collision scene. The editor saves the current map after
+   confirmation and verifies the compiler package's map.inputs against
+   Setting.txt, map mode, every sector's height.raw, attr.atr, AreaData.txt,
+   and AMPHYCOL scene hash. Missing/mismatching files or INCOMPLETE reject
+   activation. Recompile after any mismatch. This does not independently
+   verify external GR2/AMPHYCOL asset changes; recompile if assets changed.
 4. Select a Building property and right-click the desired surface in the
    viewport. Uses the actual ray hit, not the terrain resnap. The model
    offset is the existing cursor height; rotation is rounded to integral
@@ -152,6 +155,7 @@ build-002/
     000000/attr.atr
     ... original saved files
     map.amphycol
+    map.inputs
   server/amphy_test_map/
     Setting.txt
     server_attr
@@ -225,3 +229,7 @@ remain future work. No private code or assets published.
 ## Additional native acceptance gate
 
 The Windows build now also builds amphy-editor-physics-smoke.exe and executes it against the actual local DLL. It generates an asymmetric triangle and blocker, tests renderer reflection, rotated instances, ground-filtered upper/lower surfaces, repeated insertion, invalid cells/quaternions, rollback and source immutability. A second native integration test compiles a saved map with two instances of that asset and runs the same ray checks through the DLL, including fractional height bias. Both are required by the build helper; neither was executed on Windows in this authoring session. This is a gate, not evidence of a passing native build.
+
+## Saved-map freshness (ABI 3)
+
+The native bridge now has a strict verified-open API for authored maps. The compiler emits map.inputs, a bounded versioned list of SHA-256 hashes with fixed sector paths, plus the shared scene hash. The existing unverified API is retained only for generated standalone native fixtures. Native pipeline tests now require stale-file rejection and INCOMPLETE rejection. Hashes detect inconsistent local files, not malicious tampering; external asset files are not checked by this gate. Native Windows tests remain pending.

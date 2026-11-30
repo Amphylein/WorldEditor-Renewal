@@ -15,7 +15,8 @@ public:
     PhysicsBridge& operator=(const PhysicsBridge&) = delete;
 
     bool Open(const std::filesystem::path& dll, const std::filesystem::path& scene,
-              const std::string& map, std::string& error)
+              const std::string& map, std::string& error,
+              const std::filesystem::path& sourceMap = {})
     {
         Reset();
         if (!dll.is_absolute() || !scene.is_absolute())
@@ -32,17 +33,26 @@ public:
         }
         const auto version = reinterpret_cast<BridgeVersionFn>(GetProcAddress(m_module,"AmphyEditorBridgeVersion"));
         const auto open = reinterpret_cast<BridgeOpenFn>(GetProcAddress(m_module,"AmphyEditorBridgeOpen"));
+        const auto verified = reinterpret_cast<BridgeOpenVerifiedFn>(GetProcAddress(m_module,"AmphyEditorBridgeOpenVerified"));
         m_close = reinterpret_cast<BridgeCloseFn>(GetProcAddress(m_module,"AmphyEditorBridgeClose"));
         m_ray = reinterpret_cast<BridgeRayFn>(GetProcAddress(m_module,"AmphyEditorBridgeRay"));
         m_add = reinterpret_cast<BridgeAddFn>(GetProcAddress(m_module,"AmphyEditorBridgeAdd"));
-        if (!version || !open || !m_close || !m_ray || !m_add || version()!=PhysicsBridgeVersion)
+        if (!version || !open || !verified || !m_close || !m_ray || !m_add || version()!=PhysicsBridgeVersion)
         {
             error = "Incompatible physics bridge.";
             Reset();
             return false;
         }
         char diagnostic[1024]{};
-        m_handle = open(scene.c_str(),map.c_str(),diagnostic,sizeof(diagnostic));
+        if (!sourceMap.empty() && !sourceMap.is_absolute())
+        {
+            error = "Use an absolute saved map directory.";
+            Reset();
+            return false;
+        }
+        m_handle = sourceMap.empty()
+            ? open(scene.c_str(),map.c_str(),diagnostic,sizeof(diagnostic))
+            : verified(scene.c_str(),sourceMap.c_str(),diagnostic,sizeof(diagnostic));
         if (!m_handle)
         {
             error = diagnostic;

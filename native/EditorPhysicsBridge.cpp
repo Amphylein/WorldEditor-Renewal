@@ -1,6 +1,8 @@
 // GPL-3.0. Local DLL; all allocations/destruction remain in this module.
 #include "../ClientSource/WorldEditor/DataCtrl/EditorPhysicsAbi.h"
 #include "M2Physics/PhysicsFacade.h"
+#include "MapInputs.h"
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -71,6 +73,50 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpen(const wchar_t* path
   message(output,outputSize,"");return state.release();
  }catch(const std::exception& e){message(output,outputSize,e.what());return nullptr;}
  catch(...){message(output,outputSize,"Unknown native error");return nullptr;}
+}
+// Strict UI path. The unverified Open above is retained for isolated generated
+// fixtures. Never use it to load an authored map in the viewport.
+extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpenVerified(const wchar_t* path,const wchar_t* sourcePath,char* output,std::uint32_t outputSize) noexcept {
+ try {
+  if(!path||!*path||!sourcePath||!*sourcePath)throw std::runtime_error("Missing scene or saved-map path");
+  namespace fs=std::filesystem;
+  const fs::path scenePath(path),source=fs::canonical(fs::path(sourcePath));
+  const auto client=scenePath.parent_path(),clientRoot=client.parent_path(),package=clientRoot.parent_path();
+  if(scenePath.filename()!="map.amphycol"||clientRoot.filename()!="client"
+   ||!fs::is_regular_file(package/"manifest.json")||fs::exists(package/"INCOMPLETE"))
+   throw std::runtime_error("Select a completed compiler client map package");
+  const auto index=client/"map.inputs";
+  if(!fs::is_regular_file(index)||fs::file_size(index)>128*1024)
+   throw std::runtime_error("Missing map.inputs; recompile with current editor");
+  std::ifstream input(index,std::ios::binary);MapInputs entries;
+  if(!ReadMapInputs(input,entries)||source.filename()!=fs::path(entries.map)||client.filename()!=fs::path(entries.map))
+   throw std::runtime_error("Invalid map fingerprint or wrong map");
+  A::Scene scene;A::FileInfo file;std::string error;const auto limits=Limits();
+  if(!A::ReadFile(scenePath,scene,&file,&error,limits))throw std::runtime_error(error);
+  if(scene.name!=entries.map||A::HashHex(file.sceneHash)!=entries.sceneHash)
+   throw std::runtime_error("Scene hash does not match map.inputs");
+  if(scene.cells.size()!=std::size_t(entries.width)*entries.height)
+   throw std::runtime_error("Map cell count does not match map.inputs");
+  for(const auto& entry:entries.files){
+   const auto relative=fs::path(entry.name),full=source/relative;
+   // Paths are a fixed list, not supplied by an arbitrary manifest author.
+   // Reject reparse/symlink indirection via canonical path comparison.
+   if(fs::canonical(full)!=full||!fs::is_regular_file(full))
+    throw std::runtime_error("Invalid saved map input: "+entry.name);
+   const auto size=fs::file_size(full);
+   if(size>16ull*1024*1024)throw std::runtime_error("Oversized saved map input: "+entry.name);
+   std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+   std::ifstream stream(full,std::ios::binary);
+   if(!stream||!stream.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||stream.peek()!=EOF||stream.bad())
+    throw std::runtime_error("Unable to read saved map input: "+entry.name);
+   if(A::HashHex(A::ComputeSha256(bytes))!=entry.hash)
+    throw std::runtime_error("Map changed since compilation: "+entry.name);
+  }
+  auto state=std::make_unique<State>();
+  state->facade=activate(scene,file);state->scene=std::move(scene);
+  message(output,outputSize,"");return state.release();
+ }catch(const std::exception& e){message(output,outputSize,e.what());return nullptr;}
+ catch(...){message(output,outputSize,"Unknown snapshot verification error");return nullptr;}
 }
 extern "C" __declspec(dllexport) void AmphyEditorBridgeClose(void* handle) noexcept {
  // Contract: same owner thread; editor calls only from main thread.

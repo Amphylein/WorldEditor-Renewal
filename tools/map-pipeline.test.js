@@ -80,6 +80,16 @@ test('native saved map contains rotated asset instances with live-placement-equi
  const client=path.join(out,'client','smoke_map','map.amphycol'),server=path.join(out,'server','smoke_map','map.amphycol');
  assert.deepEqual(await fs.readFile(client),await fs.readFile(server));
  assert.deepEqual(await fs.readFile(asset),original);
- const result=await run(smoke,['--verify-map',dll,client],{timeout:120000});
+ const result=await run(smoke,['--verify-map',dll,client,map],{timeout:120000});
  assert.match(result.stdout,/PASS: compiled map instances/);
+ const saved=await fs.readFile(area);
+ // A byte-level saved-map change invalidates the package even if the
+ // old file would still parse as a geometrically equivalent scene.
+ await fs.appendFile(area,'\n');
+ await assert.rejects(run(smoke,['--verify-map',dll,client,map],{timeout:120000}),/Map changed since compilation/);
+ await fs.writeFile(area,saved);
+ await fs.writeFile(path.join(out,'INCOMPLETE'),'test');
+ await assert.rejects(run(smoke,['--verify-map',dll,client,map],{timeout:120000}),/completed compiler client map package/);
+ await fs.unlink(path.join(out,'INCOMPLETE'));
+ await run(smoke,['--verify-map',dll,client,map],{timeout:120000});
 });

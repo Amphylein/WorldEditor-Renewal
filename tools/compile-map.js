@@ -4,6 +4,7 @@
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
 const {settings,sectorName,objects,decodeAttr,treeValues,heights,seam,mapRotation,SECTOR}=require('./map-compile-core');
+const {fingerprint}=require('./map-input-fingerprint');
 const run=promisify(execFile);
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
 const isInside=(root,file)=>{const r=path.relative(root,file);return r===''||(!path.isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+path.sep));};
@@ -123,6 +124,7 @@ async function main(){
   await fs.writeFile(path.join(client,'map.amphycol'),collision,{flag:'wx'});
   await fs.writeFile(path.join(server,'map.amphycol'),collision,{flag:'wx'});
   await verifyMap(source,snapshot);
+  await fs.writeFile(path.join(client,'map.inputs'),fingerprint(mapName,info.settings.width,info.settings.height,result.sceneHash,snapshot),{flag:'wx'});
   const manifest={version:1,scope:'local-test-map-package',mapIndex:9001,...info,native:result,
    coordinateBasis:'map-local-cm-z-up',worldOrigin:[info.settings.baseX,info.settings.baseY,0],
    collisionSha256:digest(collision),serverAttrSha256:digest(attr),attributePolicy:cfg.attributePolicy,

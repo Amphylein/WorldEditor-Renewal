@@ -89,9 +89,9 @@ void live(const fs::path& dll){
  hit(b,1250,1150,600,0); // live inserts must not modify source map
  std::cout<<"PASS: native editor DLL placement, basis, layers, rollback and reopen\n";
 }
-void compiled(const fs::path& dll,const fs::path& map){
+void compiled(const fs::path& dll,const fs::path& map,const fs::path& source){
  PhysicsBridge b;std::string error;
- check(b.Open(dll,map,"smoke_map",error),"Compiled scene open failed: "+error);
+ check(b.Open(dll,map,"smoke_map",error,source),"Verified compiled scene open failed: "+error);
  hit(b,1250,1150,600,180);
  hit(b,1250,1150,160,0);
  hit(b,750,1150,600,0);
@@ -101,8 +101,8 @@ void compiled(const fs::path& dll,const fs::path& map){
 int wmain(int argc,wchar_t** argv){
  try{
   if(argc==3&&std::wstring(argv[1])==L"--write-asset"){write(fs::path(argv[2]),false);return 0;}
-  if(argc==4&&std::wstring(argv[1])==L"--verify-map"){compiled(fs::absolute(argv[2]),fs::absolute(argv[3]));return 0;}
+  if(argc==5&&std::wstring(argv[1])==L"--verify-map"){compiled(fs::absolute(argv[2]),fs::absolute(argv[3]),fs::absolute(argv[4]));return 0;}
   if(argc==2){live(fs::absolute(argv[1]));return 0;}
-  std::cerr<<"usage: amphy-editor-physics-smoke dll | --write-asset file | --verify-map dll map.amphycol\n";return 2;
+  std::cerr<<"usage: amphy-editor-physics-smoke dll | --write-asset file | --verify-map dll map.amphycol saved-map-dir\n";return 2;
  }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
 }

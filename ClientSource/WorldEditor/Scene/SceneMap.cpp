@@ -985,13 +985,20 @@ void CSceneMap::LoadPhysicsSnapshot()
     CFileDialog scene(TRUE,_T("amphycol"),_T("map.amphycol"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
         _T("Compiled map collision (*.amphycol)|*.amphycol||"));
     if (scene.DoModal()!=IDOK) return;
-    if (AfxMessageBox(_T("Load a freshly compiled collision snapshot for the current saved map? The snapshot is invalidated on geometry edits."),MB_OKCANCEL)!=IDOK)
+    if (AfxMessageBox(_T("Save the current map and verify its files against the compiled collision package? Any mismatch requires recompilation."),MB_OKCANCEL)!=IDOK)
         return;
     try
     {
+        m_physicsBridge.Reset();
+        if (!m_pMapManagerAccessor->SaveMap())
+        {
+            LogBox("[ERROR] Map save failed; physics snapshot not loaded.");
+            return;
+        }
         std::string error;
         if (!m_physicsBridge.Open(std::filesystem::path(static_cast<LPCTSTR>(dll.GetPathName())),
-            std::filesystem::path(static_cast<LPCTSTR>(scene.GetPathName())),m_pMapAccessor->GetName(),error))
+            std::filesystem::path(static_cast<LPCTSTR>(scene.GetPathName())),m_pMapAccessor->GetName(),error,
+            std::filesystem::absolute(m_pMapAccessor->GetName())))
         {
             LogBoxf("[ERROR] Physics snapshot: %s",error.c_str());
             return;

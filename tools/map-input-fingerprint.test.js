@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const {inputNames,fingerprint}=require('./map-input-fingerprint');
+const hash='a'.repeat(64),scene='b'.repeat(64);
+const names=inputNames(2,1);
+assert.deepEqual(names,['Setting.txt','amphy-editor-mode.txt','000000/height.raw','000000/attr.atr','000000/AreaData.txt','001000/height.raw','001000/attr.atr','001000/AreaData.txt']);
+const snapshot=new Map(names.map(name=>[name.replaceAll('/','\\'),hash]));
+const text=fingerprint('map',2,1,scene,snapshot);
+assert.equal(text.split('\n')[0],'AMPHYINPUTS 1 map 2 1 '+scene);
+assert.ok(text.endsWith(hash+' 001000/AreaData.txt\n'));
+assert.throws(()=>fingerprint('../map',2,1,scene,snapshot),/header/);
+assert.throws(()=>fingerprint('map',2,1,'bad',snapshot),/header/);
+assert.throws(()=>fingerprint('map',3,1,scene,snapshot),/Missing/);
+assert.throws(()=>inputNames(65,1),/dimensions/);
+snapshot.set('000000/height.raw',hash);
+assert.throws(()=>fingerprint('map',2,1,scene,snapshot),/Ambiguous/);
+console.log('8 map fingerprint assertions passed');
