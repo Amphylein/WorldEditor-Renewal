@@ -12,7 +12,8 @@ Bibliotheken. Wir erhalten den bestehenden Editor und erweitern ihn schrittweise
 - W2: Debug x64 Projektkandidat (NICHT kompiliert). Weitere API/ABI-,
   Renderer- und Linker-Anpassungen sind offen.
 - W3 begonnen: abgesicherter Legacy-Attributcodec und gestagter M2CD-Export; erste x64-Linkernamen angepasst. Der Editor selbst ist noch nicht nativ gebaut.
-- W4–W13: Roadmap, noch nicht implementiert.
+- W4 begonnen: Shared-Reader-Bridge, HTML-Wireframe und experimenteller Snapshot-Import in den MFC-Viewport; native Abnahme offen.
+- W5–W13: Roadmap, noch nicht implementiert.
 - 8 Preflight- und 12 Projektvorbereitungs-Assertions in isolierter JS-
   Ausführung bestanden. Zusätzlich echte Projekt-/Solution-Texte geprüft:
   alle zwölf benötigten Zielprojekte besitzen Debug|x64 und passende
@@ -113,6 +114,73 @@ Die Linkernamen für Granny 2.11.8, Miles, SpeedTree und CryptoPP
 wurden im x64-Zweig an den lokalen Client-Bibliotheksaufbau angepasst.
 Ob die lokal installierten x64-Bibliotheken einschließlich ILU/Python
 tatsächlich passen, muss der native Build beweisen.
+
+## W4: AMPHYCOL-Kollisionsvorschau
+
+Die separate Vorschau verwendet den gemeinsamen, lokal gebauten
+AMPHYCOL-Reader (Dateiformat AMPHYCOL, kein neuer Decoder). Sie ist
+unabhängig vom MFC-Build. CMake greift auf deinen autorisierten lokalen
+AC_work-Checkout inklusive Jolt-Submodule zu. Kein privater Code wird
+in den öffentlichen Editor-Fork kopiert.
+
+~~~powershell
+$AC = "C:\DeinPfad\AC_work-editor-test"
+cmake -S native -B build-editor-tools -A x64 "-DM2PHYSICS_ROOT=$AC"
+cmake --build build-editor-tools --config Release --target AmphyEditorCollisionDump AmphyColTool
+$dump = (Get-ChildItem .\build-editor-tools -Recurse -Filter amphy-editor-collision-dump.exe | Select-Object -First 1).FullName
+node tools/collision-preview.js $dump "C:\Export\house.amphycol" "C:\Export\house-preview.html"
+Start-Process "C:\Export\house-preview.html"
+~~~
+
+Der C++-Bridge-Build und diese Befehle wurden noch nicht nativ getestet.
+Der bisherige C++-Port des Editors ist ebenfalls nicht vollständig gebaut.
+Die HTML-Datei zeigt Kollisionsdrahtgitter, keine GR2-Texturen. Mit der Maus
+drehen, Shift+Drag verschieben, Mausrad zoomen. Ground blau, Blocker orange,
+kombinierte Rolle grün. Die Datei enthält ausschließlich die gewählte
+Kollision; keine Netzwerkverbindung. Maximal 250000 Linien, darüber Fehler.
+Die bisherigen MDATR-Dateien können zuerst mit dem vorhandenen
+amphycol-converter.exe convert input.mdatr output.amphycol konvertiert
+werden. Das ist keine unabhängige MDATR-Vergleichsmessung.
+
+### Experimenteller WorldEditor-Viewport
+
+Wenn der native Editor erfolgreich gebaut ist, kann ein bereits
+map-lokal platziertes AMPHYCOL-Szenenfile als Debug-Linien geladen werden:
+
+~~~powershell
+node tools/collision-preview.js $dump "C:\Export\map.amphycol" "C:\Export\map.aclines" metin2_map_example flip
+~~~
+
+Die letzten beiden Argumente sind der exakte interne Mapname und die
+explizite Y-Konvention: same = unveränderte Y-Achse, flip = Y negieren.
+Beide sind reine Darstellungsoptionen; anhand einer echten Referenzmap
+prüfen, welche korrekt ist. Keine zusätzliche Skalierung, kein
+Map-Origin-Offset, kein automatisches Umdeuten von Asset-local in Map-local.
+Ein einzelnes Asset am Nullpunkt ist kein vollständiges Map-Szenenfile.
+
+Im Editor die entsprechende Map laden, Viewport fokussieren,
+Ctrl+Shift+F9 zum Import, bestehende Object Collision-Anzeige aktivieren.
+Ctrl+Shift+F10 entfernt den Snapshot. Neue Map/Reload invalidieren den
+Snapshot über eine Generation; ein abweichender Mapname wird abgelehnt.
+Nach Objekt-/Terrainbearbeitung Snapshot bewusst neu erzeugen/laden.
+Maximal 10000 Linien; kein Clipping/Streaming und keine GPU-Batches
+in dieser ersten Anbindung. Die bestehende Kollisionsanzeige bleibt aktiv.
+Der Hash in .aclines dient der Herkunftsdokumentation, nicht als
+Authentifizierung aktueller Mapdaten. Nicht zum Gameplay oder Export nutzen.
+
+### Tests
+
+~~~powershell
+node --test tools/collision-preview.test.js tools/collision-overlay.test.js
+cl /nologo /std:c++20 /EHsc /W4 tests\collision-overlay.cpp /Fe:collision-overlay-test.exe
+.\collision-overlay-test.exe
+~~~
+
+Die 26 JS-Assertions liefen im isolierten V8-Test mit Assertion-Shim.
+Der C++-Parser-Test lief tatsächlich unter Linux/GCC 14.2.0 mit
+AddressSanitizer und UndefinedBehaviorSanitizer. Native Windows-Bridge,
+MFC-Viewport, Kamera/Renderzustand und tatsächliche Assets sind noch offen.
+Siehe [W4_PROGRESS.md](docs/W4_PROGRESS.md).
 
 ## Weiterentwicklung
 - [Roadmap W1–W13](docs/ROADMAP.md)

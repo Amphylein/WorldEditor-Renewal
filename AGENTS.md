@@ -3,8 +3,8 @@
 Work on feature/amphy-world-editor. Original WorldEditor Renewal baseline
 558266a662228a32ec325b72fd57db23c21b050d. Keep main and upstream unchanged.
 
-Read README_AMPHY.md, docs/ROADMAP.md, docs/MAP_AND_PHYSICS.md and
-docs/QUEST_AREAS_AND_MCP.md before editing. Inspect the actual source and
+Read README_AMPHY.md, docs/ROADMAP.md, docs/MAP_AND_PHYSICS.md,
+docs/QUEST_AREAS_AND_MCP.md and docs/W4_PROGRESS.md before editing. Inspect the actual source and
 current HEAD; documentation is not evidence that a proposed feature exists.
 
 ## Boundaries
