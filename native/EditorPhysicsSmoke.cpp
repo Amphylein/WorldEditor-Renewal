@@ -32,6 +32,11 @@ A::Scene fixture(bool floor){
   shape.indices={0,1,2};
  }
  A::Asset asset;asset.id=1;asset.name=s.name;asset.shapes.push_back(shape);
+ if(floor){
+  A::Shape wall;wall.id=2;wall.kind=A::ShapeKind::Box;wall.flags=A::Blocker;
+  wall.dimensionsCm={20,300,300};wall.localTransform.translationCm={1400,1000,150};
+  asset.shapes.push_back(wall);
+ }
  if(!floor){
   A::Shape blocker;blocker.id=2;blocker.kind=A::ShapeKind::Box;
   blocker.flags=A::Blocker;blocker.dimensionsCm={30,30,20};
@@ -84,6 +89,15 @@ void live(const fs::path& dll){
  check(player.x>startX+190&&player.x<startX+210,"Play movement wrong");
  check(!b.PlayStep(10000,0,1.0f/60.0f,player),"Oversized velocity accepted");
  check(!b.PlayStep(1,0,0.5f,player),"Oversized elapsed time accepted");
+ bool blocked=false;
+ for(int i=0;i<120;++i){
+  check(b.PlayStep(200,0,1.0f/60.0f,player),"Wall approach failed");
+  blocked=blocked||(player.flags&PlayBlocked)!=0;
+ }
+ check(blocked&&player.x<1390&&player.x>1200,"Player did not stop at blocker");
+ const float insideWall[]={1400,1000,500};
+ check(!b.PlayStart(insideWall,down,player),"Overlapping spawn accepted");
+ check(b.PlayStart(spawn,down,player),"Restart after rejected spawn failed");
  const float h=std::sqrt(0.5f),q[]={0,0,h,h},p[]={1000,1000,100};
  checkStatus(b.Add(asset,1,p,q,error),"First Add failed",error);
  check(!b.PlayStep(200,0,1.0f/60.0f,player),"Play state survived world replacement");

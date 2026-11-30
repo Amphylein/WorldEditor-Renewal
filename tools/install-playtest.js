@@ -196,6 +196,16 @@ const edits=[
     "path": "MainFrm.cpp",
     "old": "BOOL CMainFrame::OnCmdMsg (UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)\n{",
     "new": "BOOL CMainFrame::OnCmdMsg (UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)\n{\n    // Do not let legacy menu accelerators mutate a playtest scene.\n    if(!pHandlerInfo && nCode==CN_COMMAND) {\n        auto* doc=static_cast<CWorldEditorDoc*>(GetActiveDocument());\n        if(doc&&doc->GetSceneMap()&&doc->GetSceneMap()->PlaytestActive())return TRUE;\n    }"
+  },
+  {
+    "path": "Scene/SceneMap.cpp",
+    "old": "void CSceneMap::OnRender (BOOL bClear)\n{\n\tif (m_bTerrainShadowMapUpdateNeeded)",
+    "new": "void CSceneMap::OnRender (BOOL bClear)\n{\n\tif (!m_playActive && m_bTerrainShadowMapUpdateNeeded)"
+  },
+  {
+    "path": "Scene/SceneMap.cpp",
+    "old": "\tif (EDITING_MODE_ATTRIBUTE == m_iEditingMode)\n\t{\n\t\tOnRenderSceneAttribute();",
+    "new": "\tif (!m_playActive && EDITING_MODE_ATTRIBUTE == m_iEditingMode)\n\t{\n\t\tOnRenderSceneAttribute();"
   }
 ];
 const rootArg=process.argv[2];if(!rootArg)throw Error('Usage: node tools/install-playtest.js <AC_work-editor-test>');

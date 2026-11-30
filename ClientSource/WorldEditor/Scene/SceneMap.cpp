@@ -119,7 +119,7 @@ void CSceneMap::OnUpdate()
 
 void CSceneMap::OnRender (BOOL bClear)
 {
-	if (m_bTerrainShadowMapUpdateNeeded)
+	if (!m_playActive && m_bTerrainShadowMapUpdateNeeded)
 	{
 
 		//CCameraManager::Instance().GetCurrentCamera()->SetEye(D3DXVECTOR3(2 * CTerrainImpl::TERRAIN_XSIZE, -CTerrainImpl::TERRAIN_YSIZE * 2, 100000));
@@ -253,7 +253,7 @@ void CSceneMap::OnRender (BOOL bClear)
 	m_pMapManagerAccessor->EndEnvironment();
 	// Environment 적용부분 끝
 
-	if (EDITING_MODE_ATTRIBUTE == m_iEditingMode)
+	if (!m_playActive && EDITING_MODE_ATTRIBUTE == m_iEditingMode)
 	{
 		OnRenderSceneAttribute();
 	}

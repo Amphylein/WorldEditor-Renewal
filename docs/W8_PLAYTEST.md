@@ -44,3 +44,5 @@ Open the resulting map and compile using the generated bindings; then load the
 verified scene. No auto-compile yet. Legacy New Map still defaults to legacy.
 The modern toolbar/status bar and routine map actions hide old panels; full
 legacy migration and native menu removal are still open.
+
+Native smoke additionally checks wall blocking and overlap-rejected spawn. Source anchor dry run: 39 changes on LF and CRLF baseline (before two final render guards). Native tests still pending.
