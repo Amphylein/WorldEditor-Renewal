@@ -3,12 +3,12 @@
 LRESULT CWorldEditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (message==AmphyUI::CommandMessage && m_bInitialized) {
-        if (wParam==AmphyUI::Toggle) { if (::GetCapture()!=GetSafeHwnd()) { AmphyUI::ToggleEnabled(); if(auto* f=static_cast<CMainFrame*>(AfxGetMainWnd()))f->ModernExecute(AmphyUI::Chrome,AmphyUI::Enabled()?1:0); } }
+        if (wParam==AmphyUI::Toggle) { if (::GetCapture()!=GetSafeHwnd() && AmphyUI::CanToggle()) { AmphyUI::ToggleEnabled(); if(auto* f=static_cast<CMainFrame*>(AfxGetMainWnd()))f->ModernExecute(AmphyUI::Chrome,AmphyUI::Enabled()?1:0); } }
         else if (auto* frame=static_cast<CMainFrame*>(AfxGetMainWnd())) frame->ModernExecute(wParam,lParam);
         return 0;
     }
     if (message==WM_KEYDOWN && wParam==VK_F12 && !(lParam&(1LL<<30))) {
-        if (::GetCapture()!=GetSafeHwnd()) { AmphyUI::ToggleEnabled();if(auto* f=static_cast<CMainFrame*>(AfxGetMainWnd()))f->ModernExecute(AmphyUI::Chrome,AmphyUI::Enabled()?1:0); }return 0;
+        if (::GetCapture()!=GetSafeHwnd() && AmphyUI::CanToggle()) { AmphyUI::ToggleEnabled();if(auto* f=static_cast<CMainFrame*>(AfxGetMainWnd()))f->ModernExecute(AmphyUI::Chrome,AmphyUI::Enabled()?1:0); }return 0;
     }
     if (message==WM_KEYUP && wParam==VK_F12) return 0;
     if (AmphyUI::HandleMessage(GetSafeHwnd(),message,wParam,lParam))return 0;

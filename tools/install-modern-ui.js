@@ -23,7 +23,9 @@ edit('WorldEditorView.h',s=>after(s,'virtual void OnDraw (CDC* pDC);','\n       
 edit('WorldEditorView.cpp',s=>{
  s=after(s,'#include "WorldEditorView.h"','\n#include "ModernUI/ModernUI.h"');
  s=after(s,'CWorldEditorView::~CWorldEditorView()\n{'.replace(/\n/g,s.includes('\r\n')?'\r\n':'\n'),'\n    AmphyUI::Shutdown();');
- s=one(s,'rDevice.ResizeBackBuffer (cx, cy);','AmphyUI::BeforeReset();\n        if (cx > 0 && cy > 0) rDevice.ResizeBackBuffer (cx, cy);');
+ s=one(s,'rDevice.ResizeBackBuffer (cx, cy);','AmphyUI::BeforeReset();\n        rDevice.ResizeBackBuffer (cx, cy);');
+ s=one(s,'if (SIZE_MAXIMIZED == nType || SIZE_RESTORED == nType)','if (cx <= 0 || cy <= 0 || nType == SIZE_MINIMIZED) { CView::OnSize(nType,cx,cy); return; }\n    if (SIZE_MAXIMIZED == nType || SIZE_RESTORED == nType)');
+ s=one(s,'if (IsLocked())','CRect viewRect; GetClientRect(&viewRect);\n    if (viewRect.Width()<=0 || viewRect.Height()<=0 || ::IsIconic(::GetAncestor(GetSafeHwnd(),GA_ROOT))) return;\n    if (IsLocked())');
  s=one(s,'m_Screen.Begin();','if (!m_Screen.Begin()) return;');
  s=one(s,'m_Screen.End();','AmphyUI::Render(GetSafeHwnd(), ((CWorldEditorApp*)AfxGetApp())->GetGraphicDevice().GetDevice(), *pDoc, *(CMainFrame*)AfxGetMainWnd());\n    m_Screen.End();');
  return s+'\n'+hook('ViewHooks.inc');

@@ -22,6 +22,14 @@ bool initialLayout=true, enabled=true, checkedEnvironment=false;
 bool mouseScene[3]{};
 std::array<bool,256> keyScene{};
 std::vector<Asset> assets;
+std::vector<ImVec4> panelRects;
+void panelRect() { const auto p=ImGui::GetWindowPos(),s=ImGui::GetWindowSize(); panelRects.emplace_back(p.x,p.y,p.x+s.x,p.y+s.y); }
+bool overPanel(HWND hwnd,UINT msg,LPARAM lp) {
+    POINT p{static_cast<short>(LOWORD(lp)),static_cast<short>(HIWORD(lp))};
+    if(msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)::ScreenToClient(hwnd,&p);
+    for(const auto& r:panelRects)if(p.x>=r.x&&p.x<r.z&&p.y>=r.y&&p.y<r.w)return true;
+    return false;
+}
 bool assetRefresh=true;
 char assetSearch[160]{}, sceneSearch[160]{};
 void post(Command c,LPARAM value=0) { if(host) ::PostMessageW(host,CommandMessage,c,value); }
@@ -101,6 +109,7 @@ void button(const char* name,Command c,bool allowed=true) {
 }
 void toolbar(bool ready) {
     if(ImGui::BeginMainMenuBar()) {
+        panelRect();
         if(ImGui::BeginMenu("Map")) { item("New map...",NewMap);item("Open map...",OpenMap);item("Save map",SaveMap,ready);ImGui::EndMenu(); }
         if(ImGui::BeginMenu("Edit")) { item("Undo",Undo,ready);item("Redo",Redo,ready);ImGui::EndMenu(); }
         if(ImGui::BeginMenu("Workspace")) { item("Map",MapMode);item("Object / animation",ObjectMode);item("Effect",EffectMode);item("Fly",FlyMode);ImGui::Separator();item("Toggle legacy tools",LegacyPanel);item("Legacy UI (F12)",Toggle);ImGui::EndMenu(); }
@@ -144,10 +153,11 @@ bool Ready(){return ctx!=nullptr;}
 void ToggleEnabled(){enabled=!Enabled();if(!enabled)Shutdown();}
 void Shutdown() {
     if(ctx) { ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(ctx);ctx=nullptr; }
-    host=nullptr;mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
+    host=nullptr;panelRects.clear();mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
 }
 void BeforeReset(){if(ctx){ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_InvalidateDeviceObjects();}}
 bool CaptureKeyboard(){return Enabled()&&ctx&&ImGui::GetIO().WantCaptureKeyboard;}
+bool CanToggle(){return !mouseScene[0]&&!mouseScene[1]&&!mouseScene[2]&&std::none_of(keyScene.begin(),keyScene.end(),[](bool down){return down;});}
 bool HandleMessage(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     if(!Enabled()||!ctx||hwnd!=host)return false;
     ImGui::SetCurrentContext(ctx);
@@ -161,11 +171,12 @@ bool HandleMessage(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         case WM_MBUTTONDOWN:case WM_MBUTTONDBLCLK:buttonIndex=2;down=true;break;
         case WM_LBUTTONUP:buttonIndex=0;break;case WM_RBUTTONUP:buttonIndex=1;break;case WM_MBUTTONUP:buttonIndex=2;break;
     }
+    const bool mouseCaptured=io.WantCaptureMouse || ((buttonIndex>=0||msg==WM_MOUSEMOVE||msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)&&overPanel(hwnd,msg,lp));
     if(buttonIndex>=0) {
-        if(down){mouseScene[buttonIndex]=sceneDrag||!io.WantCaptureMouse;if(!mouseScene[buttonIndex])::SetFocus(hwnd);return !mouseScene[buttonIndex];}
+        if(down){mouseScene[buttonIndex]=sceneDrag||!mouseCaptured;if(!mouseScene[buttonIndex])::SetFocus(hwnd);return !mouseScene[buttonIndex];}
         const bool pass=mouseScene[buttonIndex];mouseScene[buttonIndex]=false;return !pass;
     }
-    if(msg==WM_MOUSEMOVE||msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)return io.WantCaptureMouse&&!sceneDrag;
+    if(msg==WM_MOUSEMOVE||msg==WM_MOUSEWHEEL||msg==WM_MOUSEHWHEEL)return mouseCaptured&&!sceneDrag;
     if((msg==WM_KEYDOWN||msg==WM_SYSKEYDOWN)&&wp<keyScene.size()) {
         if(wp==VK_F12)return false;
         if(!(lp&(1LL<<30)))keyScene[wp]=!io.WantCaptureKeyboard;
@@ -183,8 +194,9 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
     auto* map=doc.GetMapManagerAccessor();auto* scene=doc.GetSceneMap();
     const bool ready=map&&map->IsMapReady();
     const bool inMap=doc.GetActiveMode()==ID_VIEW_MAP;
-    toolbar(ready);layout();
+    panelRects.clear();toolbar(ready);layout();
     if(ImGui::Begin("Workspace")) {
+        panelRect();
         ImGui::TextColored(ImVec4(.48f,.72f,1,1),"WORLD EDITOR");
         ImGui::Separator();
         button("New map...",NewMap);button("Open map...",OpenMap);button("Save map",SaveMap,ready);
@@ -198,6 +210,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         ImGui::TextWrapped("F12 switches between modern and legacy UI.");
     } ImGui::End();
     if(ImGui::Begin("Scene hierarchy")) {
+        panelRect();
         ImGui::InputTextWithHint("##scene","Filter loaded CRCs",sceneSearch,sizeof(sceneSearch));
         if(!ready)ImGui::TextDisabled("No map loaded");
         else {
@@ -227,6 +240,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         }
     } ImGui::End();
     if(ImGui::Begin("Inspector")) {
+        panelRect();
         if(!ready)ImGui::TextDisabled("Open a map to inspect");
         else {
             ImGui::TextUnformatted(map->GetMapOutdoorRef().GetName().c_str());
@@ -251,6 +265,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         }
     } ImGui::End();
     if(ImGui::Begin("Terrain tools")) {
+        panelRect();
         if(!ready||!inMap)ImGui::TextDisabled("Open map workspace first");
         else {
             int size=map->GetBrushSize(),sizeY=map->GetBrushSizeY(),strength=map->GetBrushStrength();
@@ -265,6 +280,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         }
     } ImGui::End();
     if(ImGui::Begin("Assets")) {
+        panelRect();
         if(assetRefresh||ImGui::Button("Refresh catalogue")){frame.ModernCollectAssets(assets);assetRefresh=false;}
         ImGui::SameLine();ImGui::TextDisabled("%zu properties",assets.size());
         ImGui::InputTextWithHint("##asset","Search property name or CRC",assetSearch,sizeof(assetSearch));
@@ -280,6 +296,7 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
         }
     } ImGui::End();
     if(ImGui::Begin("Build and diagnostics")) {
+        panelRect();
         ImGui::Text("Frame %.1f FPS | %.2f ms",ImGui::GetIO().Framerate,1000.0f/(std::max)(ImGui::GetIO().Framerate,1.0f));
         const bool physics=ready&&inMap&&map->IsAbsoluteObjectZ();
         button("Save and compile new map package...",Compile,physics);

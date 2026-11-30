@@ -19,5 +19,6 @@ void Shutdown();
 void BeforeReset();
 bool HandleMessage(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp);
 bool CaptureKeyboard();
+bool CanToggle();
 void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& frame);
 }

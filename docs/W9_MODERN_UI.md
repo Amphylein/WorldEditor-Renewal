@@ -38,3 +38,5 @@ Restore checks hashes, refuses modified files, archives backups. Rebuild if desi
 
 
 Legacy toolbar: the real source used UINT casts on HBITMAP in TBADDBITMAP/TBREPLACEBITMAP. UI staging now changes those to UINT_PTR, validates bitmap handles, uses LoadImage for all bitmap depths and releases failed replacements. Modern toolbar uses scalable vector glyphs plus text. Legacy toolbar/panels are hidden at modern startup, F12 restores active legacy tools. Old special dialogs remain accessible. Actual icon appearance still requires Windows visual acceptance.
+
+Script-level regression suite: `node --test tools/modern-ui.test.js` runs real fork source anchor checks with an in-memory SDK fixture, SHA256 restore checks, wrong pin, repeated install and changed-anchor rejection. This is not a native renderer or UI test.
