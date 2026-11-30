@@ -63,3 +63,23 @@ test('actual native terrain compiler, Jolt activation, LZO readback and output c
  await assert.rejects(fs.stat(path.join(out,'INCOMPLETE')),e=>e.code==='ENOENT');
  await assert.rejects(run(process.execPath,[path.join(__dirname,'compile-map.js'),process.env.AMPHY_EDITOR_MAP_COMPILER,map,cfg,out]),/EEXIST/);
 });
+
+test('native saved map contains rotated asset instances with live-placement-equivalent rays',{
+ skip:!process.env.AMPHY_EDITOR_MAP_COMPILER||!process.env.AMPHY_EDITOR_PHYSICS_DLL||!process.env.AMPHY_EDITOR_PHYSICS_SMOKE
+},async t=>{
+ const {root,map,area}=await fixture(t),cfg=path.join(root,'bindings.json'),out=path.join(root,'build');
+ const asset=path.join(root,'asset.amphycol'),smoke=process.env.AMPHY_EDITOR_PHYSICS_SMOKE,dll=process.env.AMPHY_EDITOR_PHYSICS_DLL;
+ await run(smoke,['--write-asset',asset],{timeout:120000});
+ const original=await fs.readFile(asset);
+ await fs.writeFile(area,'AreaDataFile\nStart Object000\n1000 -1000 100\n42\n0.000000#0.000000#270.000000\n0\nEnd Object\nStart Object001\n400 -400 175\n42\n0.000000#0.000000#270.000000\n25\nEnd Object\nObjectCount 2\n');
+ const bindings=empty();bindings.assets['42']={collision:'asset.amphycol',basis:'render'};
+ await fs.writeFile(cfg,JSON.stringify(bindings));
+ await run(process.execPath,[path.join(__dirname,'compile-map.js'),process.env.AMPHY_EDITOR_MAP_COMPILER,map,cfg,out],{timeout:600000,maxBuffer:4*1024*1024});
+ const manifest=JSON.parse(await fs.readFile(path.join(out,'manifest.json'),'utf8'));
+ assert.equal(manifest.native.assets,2);assert.equal(manifest.native.instances,3);assert.equal(manifest.collisionInstances,2);
+ const client=path.join(out,'client','smoke_map','map.amphycol'),server=path.join(out,'server','smoke_map','map.amphycol');
+ assert.deepEqual(await fs.readFile(client),await fs.readFile(server));
+ assert.deepEqual(await fs.readFile(asset),original);
+ const result=await run(smoke,['--verify-map',dll,client],{timeout:120000});
+ assert.match(result.stdout,/PASS: compiled map instances/);
+});

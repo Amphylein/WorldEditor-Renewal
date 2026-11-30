@@ -221,3 +221,7 @@ bounds and fixed asset scale are deliberate first-candidate restrictions.
 Stable object IDs, live edits beyond insertion, efficient streaming,
 character playtest, 3D quest zones, editor UI/asset automation and MCP
 remain future work. No private code or assets published.
+
+## Additional native acceptance gate
+
+The Windows build now also builds amphy-editor-physics-smoke.exe and executes it against the actual local DLL. It generates an asymmetric triangle and blocker, tests renderer reflection, rotated instances, ground-filtered upper/lower surfaces, repeated insertion, invalid cells/quaternions, rollback and source immutability. A second native integration test compiles a saved map with two instances of that asset and runs the same ray checks through the DLL, including fractional height bias. Both are required by the build helper; neither was executed on Windows in this authoring session. This is a gate, not evidence of a passing native build.

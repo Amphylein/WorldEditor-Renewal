@@ -1,0 +1,108 @@
+// GPL-3.0. Native acceptance gate for the actual editor DLL and compiler.
+// Uses generated geometry only; no external game assets.
+#include "../ClientSource/WorldEditor/DataCtrl/EditorPhysicsBridge.h"
+#include "M2Physics/AmphyCol.h"
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+namespace fs=std::filesystem;
+using namespace AmphyEditor;
+namespace A=M2Physics::AmphyCol;
+void check(bool value,const std::string& message){
+ if(!value)throw std::runtime_error(message);
+}
+A::Scene fixture(bool floor){
+ A::Scene s;s.name=floor?"smoke_map":"asymmetric_asset";
+ A::Shape shape;shape.id=1;shape.flags=A::Ground|A::Blocker;
+ if(floor){
+  shape.kind=A::ShapeKind::Box;shape.dimensionsCm={2000,2000,20};
+  shape.localTransform.translationCm={1000,1000,-10};
+ }else{
+  // Renderer-space triangle. Reflection and winding reversal are required.
+  shape.kind=A::ShapeKind::TriangleMesh;
+  shape.vertices={{100,200,80},{300,200,80},{100,400,80}};
+  shape.indices={0,1,2};
+ }
+ A::Asset asset;asset.id=1;asset.name=s.name;asset.shapes.push_back(shape);
+ if(!floor){
+  A::Shape blocker;blocker.id=2;blocker.kind=A::ShapeKind::Box;
+  blocker.flags=A::Blocker;blocker.dimensionsCm={30,30,20};
+  blocker.localTransform.translationCm={150,250,120};
+  asset.shapes.push_back(blocker);
+ }
+ s.assets.push_back(asset);s.cells.push_back({1,"cell"});s.instances.push_back({1,1,1,{}});
+ return s;
+}
+void write(const fs::path& path,bool floor){
+ check(!fs::exists(path),"Refusing overwrite: "+path.string());
+ std::string error;const bool ok=A::WriteFile(path,fixture(floor),&error);
+ check(ok,"Fixture write: "+error);
+}
+void hit(PhysicsBridge& b,float x,float y,float startZ,float expected){
+ const float origin[]={x,y,startZ},delta[]={0,0,-1000};
+ PhysicsRayHit result{};
+ check(b.Ray(origin,delta,result)==1,"Ground ray missed");
+ check(std::abs(result.x-x)<0.2f&&std::abs(result.y-y)<0.2f&&std::abs(result.z-expected)<0.3f,
+  "Incorrect ground hit at ("+std::to_string(x)+","+std::to_string(y)+"): Z="+std::to_string(result.z)+" expected "+std::to_string(expected));
+ check(result.nz>0.95f,"Ground normal is not upward");
+}
+struct Temp {
+ fs::path path;
+ Temp(){
+  const auto base=fs::temp_directory_path();
+  for(unsigned i=0;i<32;++i){
+   const auto stamp=std::chrono::steady_clock::now().time_since_epoch().count();
+   path=base/("amphy-editor-smoke-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(stamp)+"-"+std::to_string(i));
+   if(fs::create_directory(path))return;
+  }
+  throw std::runtime_error("Unable to create fixture directory");
+ }
+ ~Temp(){std::error_code ec;fs::remove_all(path,ec);}
+};
+void live(const fs::path& dll){
+ Temp temp;const auto map=temp.path/"map.amphycol",asset=temp.path/"asset.amphycol";
+ write(map,true);write(asset,false);
+ PhysicsBridge b;std::string error;
+ check(!b.Open(dll,map,"wrong_map",error)&&!b.Ready(),"Wrong map accepted");
+ check(b.Open(dll,map,"smoke_map",error),"Open failed: "+error);
+ hit(b,1250,1150,600,0);
+ const float h=std::sqrt(0.5f),q[]={0,0,h,h},p[]={1000,1000,100};
+ check(b.Add(asset,1,p,q,error),"First Add failed: "+error);
+ hit(b,1250,1150,600,180); // mirrored/rotated triangle, blocker above ignored
+ hit(b,750,1150,600,0); // wrong handedness would hit here
+ hit(b,1250,1150,160,0); // lower storey still available
+ const float p2[]={400,400,200};
+ check(b.Add(asset,1,p2,q,error),"Second Add failed: "+error);
+ hit(b,650,550,600,280);hit(b,1250,1150,600,180);
+ check(!b.Add(asset,999,p,q,error),"Invalid cell accepted");
+ const float bad[]={0,0,0,0};
+ check(!b.Add(asset,1,p,bad,error),"Invalid quaternion accepted");
+ hit(b,650,550,600,280);hit(b,1250,1150,600,180);
+ b.Reset();
+ check(!b.Ready(),"Bridge not reset");
+ PhysicsRayHit result{};
+ check(b.Ray(p,p,result)==-1,"Closed bridge query accepted");
+ check(b.Open(dll,map,"smoke_map",error),"Reopen failed: "+error);
+ hit(b,1250,1150,600,0); // live inserts must not modify source map
+ std::cout<<"PASS: native editor DLL placement, basis, layers, rollback and reopen\n";
+}
+void compiled(const fs::path& dll,const fs::path& map){
+ PhysicsBridge b;std::string error;
+ check(b.Open(dll,map,"smoke_map",error),"Compiled scene open failed: "+error);
+ hit(b,1250,1150,600,180);
+ hit(b,1250,1150,160,0);
+ hit(b,750,1150,600,0);
+ hit(b,650,550,600,280);
+ std::cout<<"PASS: compiled map instances agree with live placement fixture\n";
+}
+int wmain(int argc,wchar_t** argv){
+ try{
+  if(argc==3&&std::wstring(argv[1])==L"--write-asset"){write(fs::path(argv[2]),false);return 0;}
+  if(argc==4&&std::wstring(argv[1])==L"--verify-map"){compiled(fs::absolute(argv[2]),fs::absolute(argv[3]));return 0;}
+  if(argc==2){live(fs::absolute(argv[1]));return 0;}
+  std::cerr<<"usage: amphy-editor-physics-smoke dll | --write-asset file | --verify-map dll map.amphycol\n";return 2;
+ }catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<'\n';return 1;}
+}
