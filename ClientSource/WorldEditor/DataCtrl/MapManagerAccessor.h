@@ -37,6 +37,8 @@ class CMapManagerAccessor : public CMapManager
 		virtual CMapBase* 	AllocMap();
 		virtual bool		LoadMap (const std::string & c_rstrMapName);
         unsigned long long GetCollisionOverlayGeneration() const { return m_collisionOverlayGeneration; }
+        void InvalidatePhysicsSnapshot() { ++m_collisionOverlayGeneration; }
+        bool IsAbsoluteObjectZ() const;
 
 		void				UpdateEditing();
 
@@ -251,6 +253,7 @@ class CMapManagerAccessor : public CMapManager
 
 		void InsertObject (float fx, float fy, float fz, int iRotation, DWORD dwCRC);
 		void InsertObject (float fx, float fy, float fz, float fYaw, float fPitch, float fRoll, DWORD dwScale, DWORD dwCRC);
+        bool InsertObjectAt(float fx,float fy,float fz,float fYaw,float fPitch,float fRoll,DWORD dwScale,DWORD dwCRC,bool absoluteZ);
 		void RefreshObjectHeight (float fx, float fy, float fHalfSize);
 		// About Object Picking
 		////////////////////////////////////////////

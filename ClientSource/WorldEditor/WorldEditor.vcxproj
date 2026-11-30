@@ -1200,6 +1200,8 @@
     <ClInclude Include="DataCtrl\SafeFileOutput.h" />
     <ClInclude Include="DataCtrl\LegacyAttrCodec.h" />
     <ClInclude Include="DataCtrl\CollisionOverlay.h" />
+    <ClInclude Include="DataCtrl\EditorPhysicsAbi.h" />
+    <ClInclude Include="DataCtrl\EditorPhysicsBridge.h" />
     <ClInclude Include="DataCtrl\MapManagerAccessor.h" />
     <ClInclude Include="DataCtrl\MiniMapRenderHelper.h" />
     <ClInclude Include="DataCtrl\ModelInstanceAccessor.h" />

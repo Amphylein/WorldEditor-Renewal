@@ -3,6 +3,7 @@
 // Test Code
 #include "SceneMapCursor.h"
 #include "../DataCtrl/CollisionOverlay.h"
+#include "../DataCtrl/EditorPhysicsBridge.h"
 
 #include "../GameLib/TerrainDecal.h"
 #include "../GameLib/SnowEnvironment.h"
@@ -175,6 +176,10 @@ class CSceneMap : public CSceneBase
 		void OnRenderCharacter();
 		void OnRenderObjectCollision();
         void LoadCollisionOverlay();
+        void LoadPhysicsSnapshot();
+        void PlacePhysicsObject();
+        AmphyEditor::PhysicsBridge m_physicsBridge;
+        unsigned long long m_physicsGeneration = 0;
         AmphyEditor::CollisionOverlay m_collisionOverlay;
         unsigned long long m_collisionOverlayGeneration = 0;
 

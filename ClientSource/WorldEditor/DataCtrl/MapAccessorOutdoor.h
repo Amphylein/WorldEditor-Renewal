@@ -7,6 +7,10 @@ class CMapArrangeHeightProgress;
 
 class CMapOutdoorAccessor : public CMapOutdoor
 {
+    bool m_absoluteObjectZ = false;
+public:
+    void SetAbsoluteObjectZ(bool value) { m_absoluteObjectZ=value; }
+    bool IsAbsoluteObjectZ() const { return m_absoluteObjectZ; }
 	public:
 		///////////////////////////////////////////////////////////////////////////////////////////
 		// Undo
@@ -99,11 +103,11 @@ class CMapOutdoorAccessor : public CMapOutdoor
 		CMapOutdoorAccessor();
 		virtual ~CMapOutdoorAccessor();
 
-		// Tool¿¡¼­ COutdoorMap, CArea, CTerrainÀ» È°¿ëÇÏ±â À§ÇÑ Virtual function
+		// Toolì—ì„œ COutdoorMap, CArea, CTerrainì„ í™œìš©í•˜ê¸° ìœ„í•œ Virtual function
 		virtual void OnPreAssignTerrainPtr();
 		virtual bool Load (float x, float y, float z);
 
-		// ¼¼ÀÌºÎ~
+		// ì„¸ì´ë¶€~
 		bool SaveProperty (const std::string & c_rstrFolder);
 		bool SaveSetting (const std::string & c_rstrFolder);
 
@@ -161,7 +165,7 @@ class CMapOutdoorAccessor : public CMapOutdoor
 							bool bErase = false);
 
 		void ResetTextures();
-		void ResetAttrSplats();	// Attr Brush·Î ±×¸° ´ÙÀ½¿¡ ¾÷µ¥ÀÌÆ®¸¦ ´ã´ç
+		void ResetAttrSplats();	// Attr Brushë¡œ ê·¸ë¦° ë‹¤ìŒì— ì—…ë°ì´íŠ¸ë¥¼ ë‹´ë‹¹
 
 		int GetMapID();
 		void SetMapID (int iID);

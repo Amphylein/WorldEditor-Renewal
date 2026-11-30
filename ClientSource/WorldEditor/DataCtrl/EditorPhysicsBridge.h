@@ -1,0 +1,71 @@
+// GPL-3.0. Windows-only editor client of the local versioned C ABI.
+#pragma once
+#include "EditorPhysicsAbi.h"
+#include <windows.h>
+#include <filesystem>
+#include <string>
+namespace AmphyEditor
+{
+class PhysicsBridge final
+{
+public:
+    PhysicsBridge() = default;
+    ~PhysicsBridge() { Reset(); }
+    PhysicsBridge(const PhysicsBridge&) = delete;
+    PhysicsBridge& operator=(const PhysicsBridge&) = delete;
+
+    bool Open(const std::filesystem::path& dll, const std::filesystem::path& scene,
+              const std::string& map, std::string& error)
+    {
+        Reset();
+        if (!dll.is_absolute() || !scene.is_absolute())
+        {
+            error = "Use absolute local paths.";
+            return false;
+        }
+        m_module = LoadLibraryExW(dll.c_str(), nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!m_module)
+        {
+            error = "Cannot load local x64 physics bridge DLL.";
+            return false;
+        }
+        const auto version = reinterpret_cast<BridgeVersionFn>(GetProcAddress(m_module,"AmphyEditorBridgeVersion"));
+        const auto open = reinterpret_cast<BridgeOpenFn>(GetProcAddress(m_module,"AmphyEditorBridgeOpen"));
+        m_close = reinterpret_cast<BridgeCloseFn>(GetProcAddress(m_module,"AmphyEditorBridgeClose"));
+        m_ray = reinterpret_cast<BridgeRayFn>(GetProcAddress(m_module,"AmphyEditorBridgeRay"));
+        if (!version || !open || !m_close || !m_ray || version()!=PhysicsBridgeVersion)
+        {
+            error = "Incompatible physics bridge.";
+            Reset();
+            return false;
+        }
+        char diagnostic[1024]{};
+        m_handle = open(scene.c_str(),map.c_str(),diagnostic,sizeof(diagnostic));
+        if (!m_handle)
+        {
+            error = diagnostic;
+            Reset();
+            return false;
+        }
+        return true;
+    }
+    void Reset() noexcept
+    {
+        if (m_handle && m_close) m_close(m_handle);
+        m_handle=nullptr;m_close=nullptr;m_ray=nullptr;
+        if (m_module) FreeLibrary(m_module);
+        m_module=nullptr;
+    }
+    bool Ready() const noexcept { return m_handle!=nullptr; }
+    int Ray(const float* origin,const float* direction,PhysicsRayHit& result) const noexcept
+    {
+        return Ready() && m_ray ? m_ray(m_handle,origin,direction,&result) : -1;
+    }
+private:
+    HMODULE m_module=nullptr;
+    void* m_handle=nullptr;
+    BridgeCloseFn m_close=nullptr;
+    BridgeRayFn m_ray=nullptr;
+};
+}

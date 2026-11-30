@@ -3,6 +3,7 @@
 #include <afxdlgs.h>
 #include <filesystem>
 #include <fstream>
+#include <cmath>
 
 // Test Code
 #include "../WorldEditor.h"
@@ -47,6 +48,7 @@ void CSceneMap::OnUpdate()
 	//	CCullingManager::Instance().Update();
 
 	CEffectManager::Instance().Update();
+    if (m_physicsBridge.Ready() && m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration()) m_physicsBridge.Reset();
 	if (!m_pMapManagerAccessor->IsMapReady())
 	{
 		return;
@@ -942,6 +944,79 @@ void CSceneMap::OnRenderCharacter()
 	RenderBackGroundCharacter (pv3Position.x, pv3Position.y, pv3Position.z - 100.0f);
 }
 
+void CSceneMap::LoadPhysicsSnapshot()
+{
+    if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
+    {
+        AfxMessageBox(_T("Enable the explicit absolute-z-v1 map mode and reload first."));
+        return;
+    }
+    CFileDialog dll(TRUE,_T("dll"),_T("amphy-editor-physics.dll"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
+        _T("Local physics bridge DLL (*.dll)|*.dll||"));
+    if (dll.DoModal()!=IDOK) return;
+    CFileDialog scene(TRUE,_T("amphycol"),_T("map.amphycol"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
+        _T("Compiled map collision (*.amphycol)|*.amphycol||"));
+    if (scene.DoModal()!=IDOK) return;
+    if (AfxMessageBox(_T("Load a freshly compiled collision snapshot for the current saved map? The snapshot is invalidated on geometry edits."),MB_OKCANCEL)!=IDOK)
+        return;
+    try
+    {
+        std::string error;
+        if (!m_physicsBridge.Open(std::filesystem::path(static_cast<LPCTSTR>(dll.GetPathName())),
+            std::filesystem::path(static_cast<LPCTSTR>(scene.GetPathName())),m_pMapAccessor->GetName(),error))
+        {
+            LogBoxf("[ERROR] Physics snapshot: %s",error.c_str());
+            return;
+        }
+        m_physicsGeneration=m_pMapManagerAccessor->GetCollisionOverlayGeneration();
+        AfxMessageBox(_T("Jolt ready. Select a building property and right-click a ground surface. Save/recompile/reload after placement."));
+    }
+    catch (const std::exception&)
+    {
+        m_physicsBridge.Reset();
+        AfxMessageBox(_T("Physics snapshot loading failed."));
+    }
+}
+
+void CSceneMap::PlacePhysicsObject()
+{
+    if (!m_physicsBridge.Ready() || m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
+    {
+        m_physicsBridge.Reset();
+        AfxMessageBox(_T("No current Jolt scene. Save, compile and load the latest scene (Ctrl+Shift+F7)."));
+        return;
+    }
+    float ox=0,oy=0,oz=0,tx=0,ty=0,tz=0;
+    GetPickingPosition(0,&ox,&oy,&oz);
+    GetPickingPosition(1,&tx,&ty,&tz);
+    const float origin[]={ox,-oy,oz};
+    float direction[]={tx-ox,oy-ty,tz-oz};
+    const float length=std::hypot(direction[0],direction[1],direction[2]);
+    if (!std::isfinite(length) || length<0.001f) return;
+    for (auto& value:direction) value*=51200.0f/length;
+    AmphyEditor::PhysicsRayHit hit{};
+    if (m_physicsBridge.Ray(origin,direction,hit)!=1 || hit.nz<=0.0f)
+    {
+        LogBox("[ERROR] No upward-facing Jolt ground surface; no terrain fallback.");
+        return;
+    }
+    const auto crc=m_CursorRenderer.GetCurrentCRC();
+    const float z=hit.z+m_CursorRenderer.GetObjectHeight();
+    m_pMapManagerAccessor->BackupObject();
+    const bool inserted=m_pMapManagerAccessor->InsertObjectAt(hit.x,-hit.y,z,
+        m_CursorRenderer.GetCursorYaw(),m_CursorRenderer.GetCursorPitch(),
+        m_isRandomRotation ? float(random()%360) : m_CursorRenderer.GetCursorRoll(),
+        m_CursorRenderer.GetCursorScale(),crc,true);
+    if (inserted)
+    {
+        m_pMapManagerAccessor->BackupObjectCurrent();
+        m_physicsBridge.Reset(); // never query stale geometry after mutation
+        LogBox("[SUCCESS] Building placed at absolute Jolt XYZ. Save and compile again.");
+    }
+    else
+        LogBox("[ERROR] Placement rejected (building property or position invalid).");
+}
+
 void CSceneMap::LoadCollisionOverlay()
 {
     CFileDialog dialog(TRUE, _T("aclines"), nullptr,
@@ -1380,6 +1455,10 @@ void CSceneMap::OnKeyDown (int iChar)
 			}
 			break;
 
+        case VK_F7:
+            if ((GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_SHIFT)&0x8000))
+                LoadPhysicsSnapshot();
+            break;
         case VK_F9:
             if ((GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000))
                 LoadCollisionOverlay();
@@ -1609,6 +1688,11 @@ void CSceneMap::OnRButtonDown()
 			}
 			else
 			{
+                if (m_pMapManagerAccessor->IsAbsoluteObjectZ())
+                {
+                    PlacePhysicsObject();
+                    break;
+                }
 				m_pMapManagerAccessor->BackupObject();
 
 				DWORD dwObjectCRC = m_CursorRenderer.GetCurrentCRC();

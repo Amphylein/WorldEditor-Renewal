@@ -103,7 +103,7 @@ BOOL CMainFrame::PreCreateWindow (CREATESTRUCT& cs)
 	cs.y = 0;
 	cs.cx = 1248;
 	cs.cy = 877;
-	// viewport 1024x768 °¡ µÇ·Á¸é À§ÀÇ ¼³Á¤
+	// viewport 1024x768 Â°Â¡ ÂµÃ‡Â·ÃÂ¸Ã© Ã€Â§Ã€Ã‡ Â¼Â³ÃÂ¤
 	return TRUE;
 }
 
@@ -385,6 +385,7 @@ void CMainFrame::OnUndo()
 	CWorldEditorDoc * pDocument = (CWorldEditorDoc*)GetActiveDocument();
 	CUndoBuffer * pUndoBuffer = pDocument->GetUndoBuffer();
 
+	pDocument->GetMapManagerAccessor()->InvalidatePhysicsSnapshot();
 	pUndoBuffer->Undo();
 }
 
@@ -393,6 +394,7 @@ void CMainFrame::OnRedo()
 	CWorldEditorDoc * pDocument = (CWorldEditorDoc*)GetActiveDocument();
 	CUndoBuffer * pUndoBuffer = pDocument->GetUndoBuffer();
 
+	pDocument->GetMapManagerAccessor()->InvalidatePhysicsSnapshot();
 	pUndoBuffer->Redo();
 }
 

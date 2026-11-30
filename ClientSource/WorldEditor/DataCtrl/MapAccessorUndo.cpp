@@ -344,7 +344,7 @@ void CMapOutdoorAccessor::CTerrainUndoData::Restore()
 
 		CAreaAccessor * pAreaAccessor = (CAreaAccessor*) pArea;
 
-		// FIXME : ²À ÃÖÀûÈ­¸¦.. ²À.. ²À.. -_-
+		// FIXME : Â²Ã€ ÃƒÃ–Ã€Ã»ÃˆÂ­Â¸Â¦.. Â²Ã€.. Â²Ã€.. -_-
 		DWORD dwObjectCount = pArea->GetObjectDataCount();
 
 		for (DWORD j = 0; j < dwObjectCount; ++j)
@@ -357,7 +357,8 @@ void CMapOutdoorAccessor::CTerrainUndoData::Restore()
 			}
 
 			// 			((CArea::TObjectData *) c_pObjectData)->Position.z = pTerrain->GetTerrainHeight(c_pObjectData->Position.x, -c_pObjectData->Position.y);
-			((CArea::TObjectData*) c_pObjectData)->Position.z = pTerrain->GetHeight ((int)c_pObjectData->Position.x, (int) - c_pObjectData->Position.y);
+			if (!m_pOwner->IsAbsoluteObjectZ())
+                ((CArea::TObjectData*) c_pObjectData)->Position.z = pTerrain->GetHeight ((int)c_pObjectData->Position.x, (int) - c_pObjectData->Position.y);
 			pAreaAccessor->UpdateObject (j, c_pObjectData);
 		}
 	}

@@ -1,6 +1,8 @@
 #include "StdAfx.h"
 #include "MapManagerAccessor.h"
 #include "SafeFileOutput.h"
+#include <fstream>
+#include <cmath>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <il/il.h>
@@ -76,6 +78,7 @@ void CMapManagerAccessor::RecreateShadowTexture()
 
 void CMapManagerAccessor::Clear()
 {
+    InvalidatePhysicsSnapshot();
 	m_pMapAccessor = NULL;
 
 	m_byBrushSize = 1;
@@ -359,6 +362,7 @@ void CMapManagerAccessor::SetMaxBrushStrength (unsigned char ucMaxBrushStrength)
 
 void CMapManagerAccessor::EditTerrain()
 {
+    InvalidatePhysicsSnapshot();
 	m_pMapAccessor->DrawHeightBrush (m_dwBrushShape, m_dwBrushType, m_wEditTerrainNumX, m_wEditTerrainNumY, m_ixEdit, m_iyEdit, m_byBrushSize, m_byBrushStrength);
 }
 
@@ -452,37 +456,59 @@ void CMapManagerAccessor::InsertObject (float fx, float fy, float fz, int iRotat
 
 void CMapManagerAccessor::InsertObject (float fx, float fy, float fz, float fYaw, float fPitch, float fRoll, DWORD dwScale, DWORD dwCRC)
 {
+    if (IsAbsoluteObjectZ())
+    {
+        LogBox("[ERROR] 3D map: use Jolt surface placement.");
+        return;
+    }
+    InsertObjectAt(fx,fy,fz,fYaw,fPitch,fRoll,dwScale,dwCRC,false);
+}
+
+bool CMapManagerAccessor::IsAbsoluteObjectZ() const
+{
+    return m_pMapAccessor && m_pMapAccessor->IsAbsoluteObjectZ();
+}
+
+bool CMapManagerAccessor::InsertObjectAt(float fx,float fy,float fz,float fYaw,float fPitch,float fRoll,DWORD dwScale,DWORD dwCRC,bool absoluteZ)
+{
+    if (!std::isfinite(fx)||!std::isfinite(fy)||!std::isfinite(fz)
+        ||!std::isfinite(fYaw)||!std::isfinite(fPitch)||!std::isfinite(fRoll)
+        || absoluteZ!=IsAbsoluteObjectZ())
+        return false;
+
 	WORD wIndex = GetTerrainNum (fx, fy);
 
 	CTerrainAccessor * pTerrainAccessor;
 	if (!GetTerrain (wIndex, &pTerrainAccessor))
 	{
-		return;
+		return false;
 	}
 
 	CAreaAccessor * pAreaAccessor;
 	if (!GetArea (wIndex, &pAreaAccessor))
 	{
-		return;
+		return false;
 	}
 
 	CProperty * pProperty;
 	if (!CPropertyManager::Instance().Get (dwCRC, &pProperty))
 	{
-		return;
+		return false;
 	}
 
 	const char* c_szPropertyType;
 	if (!pProperty->GetString ("PropertyType", &c_szPropertyType))
 	{
-		return;
+		return false;
 	}
 
-	CArea::TObjectData ObjectData;
+	if (absoluteZ && prt::GetPropertyType(c_szPropertyType) != prt::PROPERTY_TYPE_BUILDING)
+        return false; // first Jolt placement mode is for static GR2 building properties
+	CArea::TObjectData ObjectData{};
 	ObjectData.Position.x = fx;
 	ObjectData.Position.y = fy;
 
-	ObjectData.Position.z = pTerrainAccessor->GetHeight ((int)fx, - (int)fy);
+	ObjectData.Position.z = absoluteZ ? fz : pTerrainAccessor->GetHeight ((int)fx, - (int)fy);
 	ObjectData.dwCRC = dwCRC;
 	while (fYaw   >= 360.0f)
 	{
@@ -511,7 +537,7 @@ void CMapManagerAccessor::InsertObject (float fx, float fy, float fz, float fYaw
 	ObjectData.m_fYaw = fYaw;
 	ObjectData.m_fPitch = fPitch;
 	ObjectData.m_fRoll = fRoll;
-	ObjectData.m_fHeightBias = fz;
+	ObjectData.m_fHeightBias = absoluteZ ? 0.0f : fz;
 	ObjectData.dwRange = 0;
 	ObjectData.fMaxVolumeAreaPercentage = 0.0f;
 	ZeroMemory (ObjectData.abyPortalID, sizeof (ObjectData.abyPortalID));
@@ -528,11 +554,14 @@ void CMapManagerAccessor::InsertObject (float fx, float fy, float fz, float fYaw
 		}
 	}
 
+	InvalidatePhysicsSnapshot();
 	pAreaAccessor->AddObject (&ObjectData);
+    return true;
 }
 
 void CMapManagerAccessor::RefreshObjectHeight (float fx, float fy, float fHalfSize)
 {
+    if (IsAbsoluteObjectZ()) return;
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
 		CAreaAccessor * pAreaAccessor;
@@ -674,6 +703,7 @@ BOOL CMapManagerAccessor::SelectObject (float fxStart, float fyStart, float fxEn
 
 void CMapManagerAccessor::DeleteSelectedObject()
 {
+    InvalidatePhysicsSnapshot();
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
 		CAreaAccessor * pArea;
@@ -688,6 +718,7 @@ void CMapManagerAccessor::DeleteSelectedObject()
 
 void CMapManagerAccessor::MoveSelectedObject (float fx, float fy)
 {
+    InvalidatePhysicsSnapshot();
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
 		CAreaAccessor * pArea;
@@ -702,6 +733,7 @@ void CMapManagerAccessor::MoveSelectedObject (float fx, float fy)
 
 void CMapManagerAccessor::MoveSelectedObjectHeight (float fHeight)
 {
+    InvalidatePhysicsSnapshot();
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
 		CAreaAccessor * pArea;
@@ -744,6 +776,7 @@ void CMapManagerAccessor::AddSelectedAmbienceMaxVolumeAreaPercentage (float fPer
 
 void CMapManagerAccessor::AddSelectedObjectRotation (float fYaw, float fPitch, float fRoll)
 {
+    InvalidatePhysicsSnapshot();
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
 		CAreaAccessor * pArea;
@@ -1230,6 +1263,7 @@ const unsigned char CMapManagerAccessor::GetEditTerrainNum()
 
 void CMapManagerAccessor::RefreshArea()
 {
+    InvalidatePhysicsSnapshot();
 	CAreaAccessor * pArea;
 	for (int i = 0; i < AROUND_AREA_NUM; ++i)
 	{
@@ -1285,6 +1319,7 @@ void CMapManagerAccessor::RenderObjectCollision()
 
 void CMapManagerAccessor::SetTerrainModified()
 {
+    InvalidatePhysicsSnapshot();
 	if (m_pMapAccessor)
 	{
 		m_pMapAccessor->SetTerrainModified();
@@ -1538,6 +1573,11 @@ bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();
 	m_pMapAccessor->SetName (c_rstrMapName);
+    // Explicit editor-only marker; legacy maps keep existing terrain anchors.
+    std::ifstream mode(std::filesystem::path(c_rstrMapName) / "amphy-editor-mode.txt");
+    std::string modeValue;
+    mode >> modeValue;
+    m_pMapAccessor->SetAbsoluteObjectZ(modeValue=="absolute-z-v1");
 	m_pMapAccessor->LoadProperty();
 	__RefreshMapID (c_rstrMapName.c_str());
 
