@@ -1,6 +1,11 @@
 #include "StdAfx.h"
 #include "MapManagerAccessor.h"
 #include "SafeFileOutput.h"
+#include "LegacyAttrCodec.h"
+#include <filesystem>
+#include <atomic>
+#include <stdexcept>
+#include <vector>
 #include <fstream>
 #include <cmath>
 #include <sys/stat.h>
@@ -1122,82 +1127,176 @@ bool CMapManagerAccessor::SaveAreas()
 	return m_pMapAccessor->SaveAreas();
 }
 
+namespace
+{
+namespace fs = std::filesystem;
+
+// A new map references existing assets. Never save an uninitialized or
+// shared TextureSet as part of creating a map.
+bool SelectNewMapResource(const fs::path& directory, const char* extension,
+    const char* filter, const char* title, std::string& filename)
+{
+    const auto root = fs::canonical(directory);
+    const auto initial = root.string();
+    CFileDialog dialog(TRUE, extension, NULL,
+        OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        filter, AfxGetMainWnd());
+    dialog.m_ofn.lpstrInitialDir = initial.c_str();
+    dialog.m_ofn.lpstrTitle = title;
+    if (dialog.DoModal() != IDOK)
+        return false;
+    const auto selected = fs::canonical(fs::path(static_cast<LPCSTR>(dialog.GetPathName())));
+    if (!fs::is_regular_file(selected) || !fs::equivalent(selected.parent_path(), root))
+        throw std::runtime_error("Select a file directly inside " + root.string());
+    filename = selected.filename().string();
+    if (filename.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") != std::string::npos)
+        throw std::runtime_error("Resource filename contains unsupported characters: " + filename);
+    return true;
+}
+
+template<class Writer>
+void WriteNewMapFile(const fs::path& path, Writer writer)
+{
+    AmphyEditor::SafeFileOutput out(path);
+    if (!out.Get() || !writer(out.Get()) || !out.Commit(false))
+        throw std::runtime_error("Cannot write " + path.string());
+}
+
+void WriteNewMapText(const fs::path& path, const std::string& contents)
+{
+    WriteNewMapFile(path, [&](FILE* file) {
+        return fwrite(contents.data(), 1, contents.size(), file) == contents.size();
+    });
+}
+
+void WriteBlankMapSector(const fs::path& sector, const std::string& areaName)
+{
+    fs::create_directory(sector);
+    WriteNewMapText(sector / "AreaProperty.txt",
+        "ScriptType AreaProperty\n\nAreaName \"" + areaName + "\"\n\nNumWater 0\n");
+    WriteNewMapText(sector / "AreaData.txt", "AreaDataFile\n\nObjectCount 0\n");
+    WriteNewMapText(sector / "AreaAmbienceData.txt", "AreaAmbienceDataFile\n\nObjectCount 0\n");
+
+    const std::vector<WORD> heights(
+        size_t(CTerrainImpl::HEIGHTMAP_RAW_XSIZE) * CTerrainImpl::HEIGHTMAP_RAW_YSIZE, 0x7fff);
+    WriteNewMapFile(sector / "height.raw", [&](FILE* file) {
+        return fwrite(heights.data(), sizeof(WORD), heights.size(), file) == heights.size();
+    });
+    // Texture index zero is the eraser; use the first texture of the selected set.
+    const std::vector<BYTE> tiles(
+        size_t(CTerrainImpl::TILEMAP_RAW_XSIZE) * CTerrainImpl::TILEMAP_RAW_YSIZE, 1);
+    WriteNewMapFile(sector / "tile.raw", [&](FILE* file) {
+        return fwrite(tiles.data(), 1, tiles.size(), file) == tiles.size();
+    });
+    const std::vector<unsigned char> attributes(
+        size_t(CTerrainImpl::ATTRMAP_XSIZE) * CTerrainImpl::ATTRMAP_YSIZE, 0);
+    WriteNewMapFile(sector / "attr.atr", [&](FILE* file) {
+        return AmphyEditor::WriteAttr(file, CTerrainImpl::ATTRMAP_XSIZE,
+            CTerrainImpl::ATTRMAP_YSIZE, attributes.data(), attributes.size());
+    });
+
+    // Empty water map: packed 7-byte header followed by 0xff (no water) cells.
+    const WORD waterHeader[] = {5426, CTerrainImpl::WATERMAP_XSIZE, CTerrainImpl::WATERMAP_YSIZE};
+    const BYTE layers = 0;
+    const std::vector<BYTE> water(
+        size_t(CTerrainImpl::WATERMAP_XSIZE) * CTerrainImpl::WATERMAP_YSIZE, 0xff);
+    WriteNewMapFile(sector / "water.wtr", [&](FILE* file) {
+        return fwrite(waterHeader, sizeof(WORD), 3, file) == 3 &&
+            fwrite(&layers, 1, 1, file) == 1 &&
+            fwrite(water.data(), 1, water.size(), file) == water.size();
+    });
+}
+}
+
 bool CMapManagerAccessor::CreateNewOutdoorMap()
 {
-    ++m_collisionOverlayGeneration;
-	if ("" == m_strNewMapName || 0 == m_wNewMapSizeX || 0 == m_wNewMapSizeY)
-	{
-		LogBoxf ("[ERROR] CreateNewOutdoorMap: Cannot create map. Name: [%s] Size: [%u, %u].", m_strNewMapName.c_str(), m_wNewMapSizeX, m_wNewMapSizeY);
-		return false;
-	}
+    fs::path staging;
+    bool ownsStaging = false;
+    try
+    {
+        if (m_strNewMapName.empty() || m_strNewMapName.size() > 48 ||
+            m_strNewMapName.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos ||
+            !m_wNewMapSizeX || !m_wNewMapSizeY ||
+            m_wNewMapSizeX > MAX_MAPSIZE || m_wNewMapSizeY > MAX_MAPSIZE)
+            throw std::runtime_error("Invalid map name or dimensions (1..256 sectors per axis).");
 
-	struct _stat sb;
+        const auto destination = fs::absolute(fs::path(m_strNewMapName));
+        if (fs::exists(destination))
+            throw std::runtime_error("Map folder already exists. Choose a new name; existing maps are not overwritten.");
 
-	if (0 != _stat (m_strNewMapName.c_str(), &sb))
-	{
-		// Make The Directory
-		if (!CreateDirectory (m_strNewMapName.c_str(), NULL))
-		{
-			LogBoxf ("[ERROR] CreateNewOutdoorMap: Save failed: Cannot create directory. Dir: [%s].", m_strNewMapName.c_str());
-			return false;
-		}
+        std::string texture, environment;
+        if (!SelectNewMapResource("textureset", "txt", "Texture sets (*.txt)|*.txt||",
+                "Select terrain texture set", texture))
+            return false;
 
-		if (0 != _stat (m_strNewMapName.c_str(), &sb))
-		{
-			LogBoxf ("[ERROR] CreateNewOutdoorMap: Save failed: Disk error. Dir: [%s].", m_strNewMapName.c_str());
-			return false;
-		}
+        // The native TextureSet format starts with these two tokens. Full
+        // texture/resource loading remains the responsibility of LoadMap.
+        std::ifstream input(fs::path("textureset") / texture);
+        std::string header, countKey;
+        int count = 0;
+        if (!(input >> header >> countKey >> count) ||
+            _stricmp(header.c_str(), "TextureSet") != 0 ||
+            _stricmp(countKey.c_str(), "TextureCount") != 0 || count < 1 || count > 255)
+            throw std::runtime_error("Select a valid non-empty terrain TextureSet (1..255 textures).");
 
-		if (! (sb.st_mode & _S_IFDIR))
-		{
-			LogBoxf ("[ERROR] CreateNewOutdoorMap: Save failed: A file with the same name as directory exists. Dir: [%s].", m_strNewMapName.c_str());
-			return false;
-		}
-	}
-	else
-	{
-		char szWarningMessage[1024];
-		sprintf (szWarningMessage, "Directory already exists. Dir: [%s].\n"
-								   "If you overwrite, all overlapping parts of the map previously saved in [%s] will be deleted.\n"
-								   "Do you want to overwrite it?",
-				 m_strNewMapName.c_str(), m_strNewMapName.c_str());
-		if (IDCANCEL == MessageBox (AfxGetMainWnd()->GetSafeHwnd(), szWarningMessage, "Overwrite Warning", MB_OKCANCEL))
-		{
-			return false;
-		}
-	}
+        if (!SelectNewMapResource("D:/ymir work/environment", "msenv",
+                "Environment (*.msenv)|*.msenv||", "Select map environment", environment))
+            return false;
 
-	CMapOutdoorAccessor * pNewMap = new CMapOutdoorAccessor;
+        // Create the entire map in a new sibling directory, without creating
+        // a second CMapOutdoor (its destruction clears global terrain pools).
+        static std::atomic<unsigned long long> sequence{0};
+        for (int attempt = 0; attempt < 32; ++attempt)
+        {
+            staging = destination;
+            staging += ".amphy-new-" + std::to_string(GetCurrentProcessId()) +
+                "-" + std::to_string(++sequence);
+            if (fs::create_directory(staging))
+            {
+                ownsStaging = true;
+                break;
+            }
+        }
+        if (!ownsStaging)
+            throw std::runtime_error("Cannot allocate staging directory.");
 
-	pNewMap->SetType (CMapBase::MAPTYPE_OUTDOOR);
-	pNewMap->SetTerrainCount (m_wNewMapSizeX, m_wNewMapSizeY);
-	pNewMap->SetName (m_strNewMapName);
+        WriteNewMapText(staging / "MapProperty.txt",
+            "ScriptType MapProperty\n\nMapType \"Outdoor\"\n");
+        WriteNewMapText(staging / "Setting.txt",
+            "ScriptType MapSetting\n\nCellScale\t" + std::to_string(CTerrainImpl::CELLSCALE) +
+            "\nHeightScale\t0.5\nViewRadius\t128\nMapSize\t" +
+            std::to_string(m_wNewMapSizeX) + "\t" + std::to_string(m_wNewMapSizeY) +
+            "\nBasePosition\t0\t0\nTextureSet\ttextureset\\" + texture +
+            "\nEnvironment\t" + environment + "\n");
 
-	if (!pNewMap->SaveProperty (m_strNewMapName))
-	{
-		LogBoxf ("[ERROR] CreateNewOutdoorMap: Cannot save the property. Dir: [%s].", m_strNewMapName.c_str());
-		return false;
-	}
+        for (unsigned int y = 0; y < m_wNewMapSizeY; ++y)
+            for (unsigned int x = 0; x < m_wNewMapSizeX; ++x)
+            {
+                char sectorName[16]{};
+                snprintf(sectorName, sizeof(sectorName), "%06u", x * 1000u + y);
+                WriteBlankMapSector(staging / sectorName, sectorName);
+            }
 
-	if (!pNewMap->SaveSetting (m_strNewMapName))
-	{
-		LogBoxf ("[ERROR] CreateNewOutdoorMap: Cannot save the setting. Dir: [%s].", m_strNewMapName.c_str());
-		return false;
-	}
-
-	for (unsigned short usY = 0; usY < m_wNewMapSizeY; ++usY)
-	{
-		for (unsigned short usX = 0; usX < m_wNewMapSizeX; ++usX)
-		{
-			if (!pNewMap->CreateNewTerrainFiles (usX, usY))
-			{
-				return false;
-			}
-		}
-	}
-
-	LogBoxf ("[SUCCESS] CreateNewOutdoorMap: New Map has been created. Name: [%s].", m_strNewMapName.c_str());
-	return true;
+        // Do not replace an existing map, including one created concurrently.
+        if (!MoveFileExW(staging.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("Cannot publish new map folder. Win32 error " +
+                std::to_string(GetLastError()));
+        ownsStaging = false;
+        LogBoxf("[SUCCESS] New map created: [%s]. Open it using Load map.", destination.string().c_str());
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        if (ownsStaging)
+        {
+            std::error_code cleanupError;
+            fs::remove_all(staging, cleanupError);
+            if (cleanupError)
+                TraceError("New map cleanup failed: %s", cleanupError.message().c_str());
+        }
+        LogBoxf("[ERROR] CreateNewOutdoorMap: %s", e.what());
+        return false;
+    }
 }
 
 BOOL CMapManagerAccessor::GetEditArea (CAreaAccessor** ppAreaAccessor)
