@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const {plan}=require('./preflight-core');
+const xml='<ProjectConfiguration Include="Debug|Win32"><ProjectReference Include="..\\TerrainLib\\TerrainLib.vcxproj"><Project>{OLD}</Project></ProjectReference><OutDir>D:\\</OutDir>';
+const sln='Project("{TYPE}") = "PRTerrainLib", "PRTerrainLib\\PRTerrainLib.vcxproj", "{NEW}"\n{NEW}.Debug|x64.ActiveCfg = Debug|x64\n{NEW}.Release|x64.ActiveCfg = Release|Win32';
+const projects={'PRTerrainLib\\PRTerrainLib.vcxproj':'<ProjectConfiguration Include="Debug|x64"/>'};
+const a=plan(xml,sln,projects);
+assert.equal(a.editorConfigurationPresent,false);
+assert.equal(a.hardcodedDriveOutput,true);
+assert.equal(a.references[0].target,'PRTerrainLib\\PRTerrainLib.vcxproj');
+assert.equal(a.references[0].status,'reference-remap-needed');
+assert.equal(a.references[0].solutionMapping,'Debug|x64');
+assert.equal(plan(xml,sln,projects,'Release|x64').references[0].status,'missing-configuration');
+assert.equal(plan(xml,sln,{}).references[0].status,'missing-project-file');
+assert.equal(a.readyForNativeBuild,false);
+console.log('8 preflight assertions passed');
