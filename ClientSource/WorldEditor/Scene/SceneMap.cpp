@@ -969,7 +969,7 @@ void CSceneMap::LoadPhysicsSnapshot()
             return;
         }
         m_physicsGeneration=m_pMapManagerAccessor->GetCollisionOverlayGeneration();
-        AfxMessageBox(_T("Jolt ready. Select a building property and right-click a ground surface. Save/recompile/reload after placement."));
+        AfxMessageBox(_T("Jolt ready. Select a building with matching GR2/AMPHYCOL sidecars and right-click a ground surface. Other geometry edits require save/recompile/reload."));
     }
     catch (const std::exception&)
     {
@@ -1002,19 +1002,67 @@ void CSceneMap::PlacePhysicsObject()
     }
     const auto crc=m_CursorRenderer.GetCurrentCRC();
     const float z=hit.z+m_CursorRenderer.GetObjectHeight();
-    m_pMapManagerAccessor->BackupObject();
-    const bool inserted=m_pMapManagerAccessor->InsertObjectAt(hit.x,-hit.y,z,
-        m_CursorRenderer.GetCursorYaw(),m_CursorRenderer.GetCursorPitch(),
-        m_isRandomRotation ? float(random()%360) : m_CursorRenderer.GetCursorRoll(),
-        m_CursorRenderer.GetCursorScale(),crc,true);
-    if (inserted)
+    // The existing game AreaData loader parses integer rotations. Match it.
+    const float yaw=std::round(m_CursorRenderer.GetCursorYaw());
+    const float pitch=std::round(m_CursorRenderer.GetCursorPitch());
+    const float roll=std::round(m_isRandomRotation ? float(random()%360) : m_CursorRenderer.GetCursorRoll());
+    CProperty* property=nullptr;
+    const char* type=nullptr;
+    const char* model=nullptr;
+    if (!CPropertyManager::Instance().Get(crc,&property) || !property
+        || !property->GetString("PropertyType",&type) || prt::GetPropertyType(type)!=prt::PROPERTY_TYPE_BUILDING
+        || !property->GetString("BuildingFile",&model))
     {
-        m_pMapManagerAccessor->BackupObjectCurrent();
-        m_physicsBridge.Reset(); // never query stale geometry after mutation
-        LogBox("[SUCCESS] Building placed at absolute Jolt XYZ. Save and compile again.");
+        LogBox("[ERROR] Select a GR2 building property.");
+        return;
     }
-    else
-        LogBox("[ERROR] Placement rejected (building property or position invalid).");
+    try
+    {
+        auto collision=std::filesystem::absolute(std::filesystem::path(model));
+        if (!std::filesystem::is_regular_file(collision))
+        {
+            LogBox("[ERROR] GR2 must exist in the local editor asset workspace.");
+            return;
+        }
+        collision.replace_extension(".amphycol");
+        if (!std::filesystem::is_regular_file(collision))
+        {
+            LogBox("[ERROR] Same-stem AMPHYCOL required for live placement.");
+            return;
+        }
+        short width=0,height=0;
+        m_pMapAccessor->GetTerrainCount(&width,&height);
+        if (width<=0||height<=0||hit.x<0||hit.y<0||hit.x>=width*25600.0f||hit.y>=height*25600.0f)
+            return;
+        const std::uint32_t cell=static_cast<std::uint32_t>(hit.y/25600.0f)*width+static_cast<std::uint32_t>(hit.x/25600.0f)+1;
+        D3DXQUATERNION rotation;
+        D3DXQuaternionRotationYawPitchRoll(&rotation,D3DXToRadian(yaw),D3DXToRadian(pitch),D3DXToRadian(roll));
+        const float q[]={-rotation.x,rotation.y,-rotation.z,rotation.w};
+        const float p[]={hit.x,hit.y,z};
+        std::string error;
+        if (!m_physicsBridge.Add(collision,cell,p,q,error))
+        {
+            LogBoxf("[ERROR] Collision placement rejected: %s",error.c_str());
+            return;
+        }
+        // Physics accepted; if the legacy visual insertion fails, discard
+        // the in-memory world rather than leave an invisible collider.
+        m_pMapManagerAccessor->BackupObject();
+        if (!m_pMapManagerAccessor->InsertObjectAt(hit.x,-hit.y,z,yaw,pitch,roll,m_CursorRenderer.GetCursorScale(),crc,true))
+        {
+            m_physicsBridge.Reset();
+            LogBox("[ERROR] Visual placement rejected. Recompile the current map.");
+            return;
+        }
+        m_pMapManagerAccessor->BackupObjectCurrent();
+        m_physicsGeneration=m_pMapManagerAccessor->GetCollisionOverlayGeneration();
+        LogBox("[SUCCESS] Building placed and Jolt collision refreshed. Save/compile to persist map collision.");
+    }
+    catch (const std::exception&)
+    {
+        m_physicsBridge.Reset();
+        LogBox("[ERROR] Placement failed. Recompile the current map before continuing.");
+    }
 }
 
 void CSceneMap::LoadCollisionOverlay()

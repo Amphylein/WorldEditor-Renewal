@@ -34,7 +34,8 @@ public:
         const auto open = reinterpret_cast<BridgeOpenFn>(GetProcAddress(m_module,"AmphyEditorBridgeOpen"));
         m_close = reinterpret_cast<BridgeCloseFn>(GetProcAddress(m_module,"AmphyEditorBridgeClose"));
         m_ray = reinterpret_cast<BridgeRayFn>(GetProcAddress(m_module,"AmphyEditorBridgeRay"));
-        if (!version || !open || !m_close || !m_ray || version()!=PhysicsBridgeVersion)
+        m_add = reinterpret_cast<BridgeAddFn>(GetProcAddress(m_module,"AmphyEditorBridgeAdd"));
+        if (!version || !open || !m_close || !m_ray || !m_add || version()!=PhysicsBridgeVersion)
         {
             error = "Incompatible physics bridge.";
             Reset();
@@ -53,7 +54,7 @@ public:
     void Reset() noexcept
     {
         if (m_handle && m_close) m_close(m_handle);
-        m_handle=nullptr;m_close=nullptr;m_ray=nullptr;
+        m_handle=nullptr;m_close=nullptr;m_ray=nullptr;m_add=nullptr;
         if (m_module) FreeLibrary(m_module);
         m_module=nullptr;
     }
@@ -62,10 +63,23 @@ public:
     {
         return Ready() && m_ray ? m_ray(m_handle,origin,direction,&result) : -1;
     }
+    bool Add(const std::filesystem::path& asset,std::uint32_t cell,
+             const float* p,const float* q,std::string& error) const
+    {
+        if (!Ready() || !m_add || !asset.is_absolute()) { error="Invalid asset or bridge"; return false; }
+        char diagnostic[1024]{};
+        if (m_add(m_handle,asset.c_str(),cell,p,q,diagnostic,sizeof(diagnostic))!=1)
+        {
+            error=diagnostic;
+            return false;
+        }
+        return true;
+    }
 private:
     HMODULE m_module=nullptr;
     void* m_handle=nullptr;
     BridgeCloseFn m_close=nullptr;
     BridgeRayFn m_ray=nullptr;
+    BridgeAddFn m_add=nullptr;
 };
 }
