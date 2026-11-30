@@ -27,6 +27,13 @@ void CMainFrame::ModernExecute(WPARAM command, LPARAM value)
         if(command==PlayStop)scene->StopPlaytest();
         return;
     }
+    if(command==PlayStartAt) {
+        PlaySpawnRequest request;
+        if(TakePlaySpawnRequest(request)&&ready&&doc->GetActiveMode()==ID_VIEW_MAP&&
+            request.generation==map->GetCollisionOverlayGeneration())
+            scene->StartPlaytestAt(request.x,request.y,request.z);
+        return;
+    }
     if(command==PlayStart) {
         if(ready&&doc->GetActiveMode()==ID_VIEW_MAP)scene->StartPlaytest();
         return;

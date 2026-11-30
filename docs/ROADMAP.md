@@ -62,3 +62,7 @@ See [SpeedTree fix and SDK 4.1 guide](SPEEDTREE_FIX.md) and the [shared vegetati
 
 ## W9 staged UI migration
 See [W9_MODERN_UI.md](W9_MODERN_UI.md). W9.1–W9.3 first source candidate, W9.4 read-only hierarchy/inspector, W9.5 property search, W9.7 basic brush tools, W9.8/10 build and physics controls. W9.6 gizmos, W9.9 full timeline, W9.11 W8 integration, W9.12 removal of MFC remain open. Local native build and GUI acceptance pending.
+
+
+## W8 implementation checkpoint
+Shared ground-controller playtest, precise multi-floor spawn, orbit/zoom and ImGui diagnostics source candidate published; see [W8_PLAYTEST.md](W8_PLAYTEST.md). New-map ImGui Jolt selection implemented. Native Windows acceptance, animated Metin2 avatar, camera collision, detachable asset preview and complete legacy replacement remain open. No server runtime acceptance implied.

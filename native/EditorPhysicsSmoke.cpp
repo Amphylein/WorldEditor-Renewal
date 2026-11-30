@@ -36,6 +36,9 @@ A::Scene fixture(bool floor){
   A::Shape wall;wall.id=2;wall.kind=A::ShapeKind::Box;wall.flags=A::Blocker;
   wall.dimensionsCm={20,300,300};wall.localTransform.translationCm={1400,1000,150};
   asset.shapes.push_back(wall);
+  A::Shape upper;upper.id=3;upper.kind=A::ShapeKind::Box;upper.flags=A::Ground|A::Blocker;
+  upper.dimensionsCm={300,300,20};upper.localTransform.translationCm={1700,1700,310};
+  asset.shapes.push_back(upper);
  }
  if(!floor){
   A::Shape blocker;blocker.id=2;blocker.kind=A::ShapeKind::Box;
@@ -82,6 +85,13 @@ void live(const fs::path& dll){
  check(b.PlayAvailable(),"W8 exports missing");
  PhysicsPlayState player{};
  const float spawn[]={1000,1000,500},down[]={0,0,-1000};
+ // Same XY, two storeys. A narrow floor probe must not select the other level.
+ const float low[]={1700,1700,30},high[]={1700,1700,350},gap[]={1700,1700,180},shortDown[]={0,0,-60};
+ check(b.PlayStart(low,shortDown,player),"Lower storey spawn rejected");
+ check(std::abs(player.z-player.radius-player.halfHeight-player.skin)<0.3f,"Lower storey wrong");
+ check(b.PlayStart(high,shortDown,player),"Upper storey spawn rejected");
+ check(std::abs(player.z-player.radius-player.halfHeight-player.skin-320)<0.3f,"Upper storey wrong");
+ check(!b.PlayStart(gap,shortDown,player),"Spawn probe selected a different floor");
  check(b.PlayStart(spawn,down,player),"Play spawn rejected");
  check((player.flags&PlayGrounded)!=0&&std::abs(player.z-player.radius-player.halfHeight-player.skin)<0.3f,"Spawn center incorrect");
  const auto startX=player.x;

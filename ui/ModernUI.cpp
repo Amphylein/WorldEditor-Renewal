@@ -34,6 +34,9 @@ bool assetRefresh=true;
 char assetSearch[160]{}, sceneSearch[160]{};
 bool newMapRequested=false, newMapPending=false;
 NewMapRequest newMap, pendingMap;
+float spawnXYZ[3]{};
+bool spawnPending=false;
+PlaySpawnRequest pendingSpawn;
 void post(Command c,LPARAM value=0) {
     if(c==NewMap){newMapRequested=true;return;}
     if(host) ::PostMessageW(host,CommandMessage,c,value);
@@ -173,6 +176,10 @@ bool TakeNewMapRequest(NewMapRequest& request){
     if(!newMapPending)return false;
     request=pendingMap;newMapPending=false;return true;
 }
+bool TakePlaySpawnRequest(PlaySpawnRequest& request){
+    if(!spawnPending)return false;
+    request=pendingSpawn;spawnPending=false;return true;
+}
 bool Enabled() {
     if(!checkedEnvironment) {
         wchar_t value[32]{};GetEnvironmentVariableW(L"AMPHY_EDITOR_UI",value,32);
@@ -184,7 +191,7 @@ bool Ready(){return ctx!=nullptr;}
 void ToggleEnabled(){enabled=!Enabled();if(!enabled)Shutdown();}
 void Shutdown() {
     if(ctx) { ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_Shutdown();ImGui_ImplWin32_Shutdown();ImGui::DestroyContext(ctx);ctx=nullptr; }
-    host=nullptr;newMapRequested=false;newMapPending=false;panelRects.clear();mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
+    host=nullptr;newMapRequested=false;newMapPending=false;spawnPending=false;panelRects.clear();mouseScene[0]=mouseScene[1]=mouseScene[2]=false;keyScene.fill(false);assets.clear();
 }
 void BeforeReset(){if(ctx){ImGui::SetCurrentContext(ctx);ImGui_ImplDX9_InvalidateDeviceObjects();}}
 bool CaptureKeyboard(){return Enabled()&&ctx&&ImGui::GetIO().WantCaptureKeyboard;}
@@ -238,7 +245,8 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::Text("Capsule radius %.1f, height %.1f cm",p.radius,2*(p.radius+p.halfHeight));
             ImGui::Text("Grounded %s | Blocked %s",(p.flags&AmphyEditor::PlayGrounded)?"yes":"no",(p.flags&AmphyEditor::PlayBlocked)?"yes":"no");
             ImGui::Text("Step %s | Slide %s | Drop rejected %s",(p.flags&AmphyEditor::PlayStepUp)?"yes":"no",(p.flags&AmphyEditor::PlaySlide)?"yes":"no",(p.flags&AmphyEditor::PlayDropRejected)?"yes":"no");
-            ImGui::TextWrapped("WASD / arrows, Shift sprint, Esc stop. Map editing disabled.");
+            ImGui::Text("Feet Z: %.1f cm",p.z-p.radius-p.halfHeight-p.skin);
+            ImGui::TextWrapped("WASD / arrows: move; Shift: sprint; Q/E: orbit; R/F: zoom; Esc: stop. Map editing disabled.");
             button("Stop playtest",PlayStop);
         } ImGui::End();
         ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());return;
@@ -307,7 +315,22 @@ void Render(HWND hwnd,IDirect3DDevice9* device,CWorldEditorDoc& doc,CMainFrame& 
             ImGui::Text("%s",map->IsAbsoluteObjectZ()?"Absolute-Z map":"Legacy terrain-relative map");
             ImGui::TextColored(scene->ModernPhysicsReady()?ImVec4(.44f,.83f,.56f,1):ImVec4(.91f,.68f,.36f,1),
                 "%s",scene->ModernPhysicsReady()?"Jolt scene current":"Jolt scene not loaded / stale");
-            button("Start Jolt playtest",PlayStart,inMap&&map->IsAbsoluteObjectZ()&&scene->ModernPhysicsReady()&&scene->PlaytestAvailable());
+            const bool canPlay=inMap&&map->IsAbsoluteObjectZ()&&scene->ModernPhysicsReady()&&scene->PlaytestAvailable();
+            button("Start Jolt playtest",PlayStart,canPlay);
+            if(ImGui::TreeNode("Precise floor spawn")) {
+                ImGui::TextWrapped("Map-local centimeters, positive Y. Z is the floor height. Probe only +/- 30 cm.");
+                ImGui::InputFloat3("X / Y / floor Z",spawnXYZ);
+                if(ImGui::Button("Use cursor coordinates")) {
+                    spawnXYZ[0]=v.x;spawnXYZ[1]=-v.y;spawnXYZ[2]=v.z;
+                }
+                ImGui::BeginDisabled(!canPlay||spawnPending);
+                if(ImGui::Button("Play at coordinates")) {
+                    pendingSpawn={spawnXYZ[0],spawnXYZ[1],spawnXYZ[2],map->GetCollisionOverlayGeneration()};
+                    spawnPending=true;post(PlayStartAt);
+                }
+                ImGui::EndDisabled();
+                ImGui::TreePop();
+            }
             if(!scene->PlaytestAvailable())ImGui::TextDisabled("Load the new W8 bridge DLL");
             button("Toggle collision display",Collision,inMap);
             button("Toggle patch grid",PatchGrid,inMap);

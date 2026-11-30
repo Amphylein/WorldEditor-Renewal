@@ -953,6 +953,23 @@ void CSceneMap::OnRenderCharacter()
 // W8: editor-local ground controller; no map mutations or legacy height snap.
 void CSceneMap::StartPlaytest()
 {
+    if(!ms_Camera)return;
+    const auto target=ms_Camera->GetTarget();
+    const float origin[]={target.x,-target.y,target.z+250.0f};
+    const float delta[]={0,0,-2000.0f};
+    StartPlaytestRay(origin,delta);
+}
+void CSceneMap::StartPlaytestAt(float x,float y,float floorZ)
+{
+    // Map-local positive Y, Z is expected floor height, not capsule center.
+    // Narrow probe deliberately cannot jump to another floor.
+    if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(floorZ))return;
+    const float origin[]={x,y,floorZ+30.0f};
+    const float delta[]={0,0,-60.0f};
+    StartPlaytestRay(origin,delta);
+}
+void CSceneMap::StartPlaytestRay(const float* origin,const float* delta)
+{
     if (m_playActive || !m_pMapManagerAccessor || !m_pMapManagerAccessor->IsMapReady() ||
         !m_pMapManagerAccessor->IsAbsoluteObjectZ() || !m_physicsBridge.PlayAvailable() ||
         m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
@@ -961,12 +978,11 @@ void CSceneMap::StartPlaytest()
     auto* view=frame?frame->GetActiveView():nullptr;
     if(!view||::GetCapture()!=nullptr) return;
     const auto target=ms_Camera->GetTarget();
-    const float origin[]={target.x,-target.y,target.z+250.0f};
-    const float delta[]={0,0,-2000.0f};
     if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
-    { LogBox("[ERROR] No clear, walkable spawn near the camera target. Move the camera to open ground."); return; }
+    { LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return; }
     m_playOldEye=ms_Camera->GetEye();m_playOldTarget=target;m_playOldUp=ms_Camera->GetUp();
     m_playActive=true;m_playTick=GetTickCount64();m_playAccumulator=0;
+    m_playYaw=0.0f;m_playDistance=650.0f;
     view->SetFocus();
     FollowPlaytestCamera();
 }
@@ -982,7 +998,8 @@ void CSceneMap::StopPlaytest(bool restoreCamera)
 void CSceneMap::FollowPlaytestCamera()
 {
     const D3DXVECTOR3 target(m_playState.x,-m_playState.y,m_playState.z+20.0f);
-    const D3DXVECTOR3 eye(target.x,target.y+650.0f,target.z+300.0f);
+    const D3DXVECTOR3 eye(target.x+m_playDistance*std::sin(m_playYaw),
+        target.y+m_playDistance*std::cos(m_playYaw),target.z+m_playDistance*(300.0f/650.0f));
     ms_Camera->SetViewParams(eye,target,D3DXVECTOR3(0,0,1));
     UpdateViewMatrix();
 }
@@ -1007,10 +1024,15 @@ void CSceneMap::UpdatePlaytest()
     const float len=std::hypot(x,y);
     const float speed=key(VK_SHIFT)?400.0f:200.0f;
     if(len>0){x*=speed/len;y*=speed/len;}
+    m_playYaw=std::remainder(m_playYaw+dt*1.6f*(float(key('E'))-float(key('Q'))),6.28318530718f);
+    m_playDistance=(std::max)(120.0f,(std::min)(1800.0f,m_playDistance+dt*700.0f*(float(key('F'))-float(key('R')))));
+    // Rotate screen-relative movement into positive-Y map coordinates.
+    const float c=std::cos(m_playYaw),s=std::sin(m_playYaw);
+    const float vx=x*c-y*s,vy=x*s+y*c;
     m_playAccumulator=(std::min)(m_playAccumulator+dt,0.1f);
     constexpr float step=1.0f/60.0f;
     while(m_playAccumulator>=step){
-        if(!m_physicsBridge.PlayStep(x,y,step,m_playState)){
+        if(!m_physicsBridge.PlayStep(vx,vy,step,m_playState)){
             StopPlaytest();LogBox("[ERROR] Jolt playtest step failed.");return;
         }
         m_playAccumulator-=step;

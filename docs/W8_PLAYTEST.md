@@ -46,3 +46,7 @@ The modern toolbar/status bar and routine map actions hide old panels; full
 legacy migration and native menu removal are still open.
 
 Native smoke additionally checks wall blocking and overlap-rejected spawn. Source anchor dry run: 39 changes on LF and CRLF baseline (before two final render guards). Native tests still pending.
+
+## W8 follow-up: precise floors and camera controls
+
+Install tools/install-playtest-controls.js after tools/install-playtest.js (or on a previously staged W8 baseline). Close the editor; do not rerun the base installer after applying controls. Both scripts back up touched files and verify anchors. New precise floor spawn in Inspector accepts map-local XYZ in cm, positive Y, floor Z (not capsule center). Probe +/-30 cm; no snapping to another storey. Cursor coordinates are a starting point, not verified floor height. Q/E orbit, R/F zoom, camera-relative WASD, Shift sprint, Esc stop. Fixed camera still has no wall avoidance. Native test adds two stacked walkable floors with clearance and checks both spawn heights and rejection between floors. Native compilation and actual GUI test still pending. No new AC_work changes.

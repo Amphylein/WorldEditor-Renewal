@@ -44,6 +44,7 @@ class CSceneMap : public CSceneBase
         bool PlaytestAvailable() const { return m_physicsBridge.PlayAvailable(); }
         const AmphyEditor::PhysicsPlayState& PlaytestState() const { return m_playState; }
         void StartPlaytest();
+        void StartPlaytestAt(float x,float y,float floorZ);
         void StopPlaytest(bool restoreCamera=true);
 
 		/////////////////////////////////////////////////////////////////
@@ -188,6 +189,8 @@ class CSceneMap : public CSceneBase
         AmphyEditor::PhysicsPlayState m_playState{};
         ULONGLONG m_playTick=0;
         float m_playAccumulator=0.0f;
+        float m_playYaw=0.0f,m_playDistance=650.0f;
+        void StartPlaytestRay(const float* origin,const float* delta);
         D3DXVECTOR3 m_playOldEye{},m_playOldTarget{},m_playOldUp{};
         void UpdatePlaytest();
         void RenderPlaytest();
