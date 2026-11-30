@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict');
+const {property,modelRelative}=require('./property-bindings-core');
+const p=property('YPRT\r\n1234\r\nPropertyType\t\t"Building"\r\nBuildingFile\t\t"d:/ymir work/zone/house.gr2"\r\nPropertyName\t"House"\r\n');
+assert.deepEqual(p,{crc:'1234',type:'building',model:'d:/ymir work/zone/house.gr2',name:'House'});
+assert.equal(modelRelative(p.model),'zone/house.gr2');
+assert.equal(modelRelative('D:\\Ymir Work\\zone\\House.GR2'),'zone/House.GR2');
+assert.throws(()=>modelRelative('d:/ymir work/../house.gr2'),/Invalid/);
+assert.throws(()=>modelRelative('c:/ymir work/house.gr2'),/outside/);
+assert.throws(()=>modelRelative('d:/ymir work/house.obj'),/Invalid/);
+assert.throws(()=>property('YPRT\n4294967296\nPropertyType "Building"'),/CRC/);
+assert.throws(()=>property('YPRT\n1\nPropertyType "Building"\nPropertyType "Effect"'),/Duplicate/);
+console.log('8 property binding assertions passed');

@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include "SafeFileOutput.h"
 
 FILE* CAreaAccessor::ms_LogFile;
 std::set<std::string> CAreaAccessor::ms_NonAttributeObjectSet;
@@ -683,7 +684,8 @@ bool CAreaAccessor::Save (const std::string & c_rstrMapName)
 
 bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 {
-	FILE * File = fopen (c_szFileName, "w");
+	AmphyEditor::SafeFileOutput output{std::filesystem::path(c_szFileName)};
+	FILE * File = output.Get();
 
 	if (!File)
 	{
@@ -701,18 +703,18 @@ bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 
 		if (!GetObjectDataPointer (i, &c_pObjectData))
 		{
-			continue;
+			return false;
 		}
 
 		CProperty * pProperty;
 		if (!CPropertyManager::Instance().Get (c_pObjectData->dwCRC, &pProperty))
 		{
-			continue;
+			return false;
 		}
 		const char* c_szPropertyType;
 		if (!pProperty->GetString ("PropertyType", &c_szPropertyType))
 		{
-			continue;
+			return false;
 		}
 
 		DWORD dwPropertyType = prt::GetPropertyType (c_szPropertyType);
@@ -759,8 +761,7 @@ bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 	fprintf (File, "\n");
 	fprintf (File, "ObjectCount %d\n", dwObjectDataCount);
 
-	fclose (File);
-	return true;
+	return !ferror(File) && output.Commit();
 }
 
 bool CAreaAccessor::__SaveAmbiences (const char* c_szPathName, const char* c_szFileName)

@@ -39,6 +39,7 @@ async function copySnapshot(root,dest){
 function validateBindings(config){
  if(config?.version!==1||!['legacy-painted','3d-painted'].includes(config.attributePolicy)||!config.assets||Array.isArray(config.assets)||typeof config.assets!=='object')throw Error('Invalid asset bindings; explicit attributePolicy required');
  if(config.attributePolicy!=='3d-painted')throw Error('This compiler builds 3D test maps only; legacy export remains unchanged');
+ if(config.unresolved!==undefined&&(!Array.isArray(config.unresolved)||config.unresolved.length))throw Error('Resolve every unresolved property and remove the unresolved catalogue before compile');
  for(const [key,value] of Object.entries(config.assets)){
   if(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>4294967295||!value||typeof value!=='object')throw Error('Invalid CRC binding');
   if(value.nonColliding===true){
@@ -48,6 +49,8 @@ function validateBindings(config){
  return config;
 }
 async function prepare(root,bindings,configDir,stage){
+ const mode=(await plain(path.join(root,'amphy-editor-mode.txt'),128)).toString('utf8').trim();
+ if(mode!=='absolute-z-v1')throw Error('Explicit absolute-z-v1 map marker required');
  const mapName=path.basename(root);
  if(!/^[A-Za-z0-9_-]{1,128}$/.test(mapName))throw Error('Map directory needs a valid internal map name');
  const settingBytes=await plain(path.join(root,'Setting.txt'),1024*1024);

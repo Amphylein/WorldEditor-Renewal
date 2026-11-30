@@ -150,7 +150,11 @@ bool CMapObjectPropertyPageBuilding::OnSave (const char* c_szPathName, CProperty
 	}
 
 	prt::PropertyBuildingDataToString (&m_propertyBuilding, pProperty);
-	pProperty->Save (strFileName.c_str());
+	if (!pProperty->Save (strFileName.c_str()))
+	{
+		LogBox ("[ERROR] Failed to save building property.");
+		return false;
+	}
 
 	m_dwCRC = pProperty->GetCRC();
 	return true;
@@ -187,7 +191,7 @@ void CMapObjectPropertyPageBuilding::OnLoadBuildingFile()
 
 	CFileDialog FileOpener (TRUE, "Load", "", dwFlag, c_szFilter, this);
 
-	if (FileOpener.DoModal())
+	if (FileOpener.DoModal() == IDOK)
 	{
 		std::string strFullFileName;
 		StringPath (FileOpener.GetPathName(), strFullFileName);
