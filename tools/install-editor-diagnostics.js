@@ -14,7 +14,7 @@ const edits=[
   {
     "p": "WorldEditor/WorldEditor.cpp",
     "old": "BOOL CWorldEditorApp::InitInstance()\n{",
-    "neu": "BOOL CWorldEditorApp::InitInstance()\n{\n    if(AmphyEditorDiag::Init(__DATE__ \" \" __TIME__))OpenLogFile();\n    else OutputDebugStringW(L\"WorldEditor: session diagnostics unavailable (log folder permissions or another editor running).\\n\");\n    AmphyEditorDiag::Phase(\"application initialization\");"
+    "neu": "BOOL CWorldEditorApp::InitInstance()\n{\n    if(AmphyEditorDiag::Init(__DATE__ \" \" __TIME__))OpenLogFile();\n    else {\n        OutputDebugStringW(L\"WorldEditor: session diagnostics unavailable.\\n\");\n        ::MessageBoxW(nullptr,L\"Session diagnostics could not be opened. Check write permissions in the logs folder and close other editor instances. Continuing without session logging.\",L\"WorldEditor diagnostics\",MB_OK|MB_ICONWARNING);\n    }\n    AmphyEditorDiag::Phase(\"application initialization\");"
   },
   {
     "p": "WorldEditor/WorldEditor.cpp",
@@ -39,7 +39,7 @@ const edits=[
   {
     "p": "EterBase/Debug.cpp",
     "old": "void OpenLogFile(bool bUseLogFIle)\n{",
-    "neu": "void OpenLogFile(bool bUseLogFIle)\n{\n    // Editor diagnostics owns a bounded sink. Avoid legacy unbounded\n    // log.txt/syserr.txt redirection in this executable only.\n    if(AmphyEditorDiag::Enabled()){isLogFile=true;return;}"
+    "neu": "void OpenLogFile(bool bUseLogFIle)\n{\n    // Editor diagnostics owns a bounded sink. Avoid legacy unbounded\n    // log.txt/syserr.txt redirection in this executable only.\n    if(AmphyEditorDiag::Requested()){isLogFile=AmphyEditorDiag::Enabled();return;}"
   },
   {
     "p": "EterBase/Debug.cpp",
