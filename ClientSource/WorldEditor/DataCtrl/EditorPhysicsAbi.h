@@ -13,6 +13,13 @@ struct PhysicsPlayState {
     std::uint32_t flags;
 };
 static_assert(sizeof(PhysicsPlayState)==40);
+// Optional read-only diagnostic; no change to the ABI-3 play state.
+struct PhysicsGroundProbe {
+    float feetZ,floorZ,floorNormalZ,contactZ,contactNormalZ,fraction;
+    std::uint32_t floorBody,contactBody,flags;
+};
+static_assert(sizeof(PhysicsGroundProbe)==36);
+using BridgeGroundProbeFn=int(*)(void*,PhysicsGroundProbe*);
 using BridgePlayStartFn=int(*)(void*,const float*,const float*,PhysicsPlayState*);
 using BridgePlayStepFn=int(*)(void*,float,float,float,PhysicsPlayState*);
 using BridgeVersionFn=std::uint32_t(*)();
