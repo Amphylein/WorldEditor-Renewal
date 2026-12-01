@@ -95,6 +95,16 @@ const edits=[
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "        if (!m_physicsBridge.Add(collision,cell,p,q,error))",
     "neu": "        if (!m_physicsBridge.Add(collision,cell,p,q,error,crc))"
+  },
+  {
+    "p": "WorldEditor/DataCtrl/MapCompilerLauncher.h",
+    "old": "auto script=ToolPath(L\"compile-map.js\",L\"AMPHY_EDITOR_MAP_SCRIPT\");",
+    "neu": "auto script=ToolPath(L\"compile-map-live.js\");\n    if(script.empty())script=ToolPath(L\"compile-map.js\",L\"AMPHY_EDITOR_MAP_SCRIPT\");"
+  },
+  {
+    "p": "WorldEditor/Scene/SceneMap.cpp",
+    "old": "const auto dll=AmphyEditor::ToolPath(L\"amphy-editor-physics.dll\",L\"AMPHY_EDITOR_PHYSICS_DLL\");",
+    "neu": "auto dll=AmphyEditor::ToolPath(L\"amphy-editor-physics-live.dll\");\n        if(dll.empty())dll=AmphyEditor::ToolPath(L\"amphy-editor-physics.dll\",L\"AMPHY_EDITOR_PHYSICS_DLL\");"
   }
 ];
 const apply=function apply(s,e){
