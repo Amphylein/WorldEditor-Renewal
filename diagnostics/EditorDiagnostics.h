@@ -7,13 +7,16 @@
 #include <cstdio>
 #include <cwchar>
 #include <cstring>
+#ifdef _DEBUG
+#include <crtdbg.h>
+#endif
 
 namespace AmphyEditorDiag {
 inline constexpr DWORD SegmentLimit=8u*1024u*1024u;
 inline SRWLOCK lock=SRWLOCK_INIT;
 inline HANDLE sessionLock=INVALID_HANDLE_VALUE,logFile=INVALID_HANDLE_VALUE,crashFile=INVALID_HANDLE_VALUE;
 inline DWORD written=0;
-inline std::atomic<bool> enabled{false};
+inline std::atomic<bool> enabled{false},requested{false};
 inline std::atomic<const char*> phase{"startup"};
 inline volatile LONG firstChanceCount=0;
 inline wchar_t dir[32768]{},current[32768]{},previous[32768]{},crashPath[32768]{};
@@ -21,6 +24,7 @@ inline LPTOP_LEVEL_EXCEPTION_FILTER previousFilter=nullptr;
 inline ULONG_PTR editorBase=0;
 inline volatile LONG fatalCount=0;
 
+inline bool Requested() noexcept {return requested.load(std::memory_order_relaxed);}
 inline bool Enabled() noexcept {return enabled.load(std::memory_order_relaxed);}
 inline void Phase(const char* label) noexcept {phase.store(label,std::memory_order_relaxed);}
 inline bool Path(wchar_t* out,size_t count,const wchar_t* name) noexcept {
@@ -106,7 +110,14 @@ inline LONG WINAPI Fatal(EXCEPTION_POINTERS* e) noexcept {
  if(InterlockedIncrement(&fatalCount)==1)CrashRecord(e,true);
  return previousFilter&&previousFilter!=Fatal?previousFilter(e):EXCEPTION_CONTINUE_SEARCH;
 }
+#ifdef _DEBUG
+inline int __cdecl DebugReport(int type,char* message,int*) {
+ Log("CRT","reportType=%d %s",type,message?message:"(null)");
+ return FALSE; // retain the normal assertion dialog / debugger behavior
+}
+#endif
 inline bool Init(const char* build) noexcept {
+ requested.store(true,std::memory_order_relaxed);
  if(Enabled())return true;
  const DWORD n=GetModuleFileNameW(nullptr,dir,static_cast<DWORD>(_countof(dir)));
  if(!n||n>=_countof(dir))return false;
@@ -137,6 +148,10 @@ inline bool Init(const char* build) noexcept {
  enabled.store(true,std::memory_order_relaxed);
  const auto veh=AddVectoredExceptionHandler(1,FirstChance);
  previousFilter=SetUnhandledExceptionFilter(Fatal);
+ ULONG stackGuarantee=64u*1024u;SetThreadStackGuarantee(&stackGuarantee);
+#ifdef _DEBUG
+ _CrtSetReportHook2(_CRT_RP_INSTALL,DebugReport);
+#endif
  wchar_t exePath[32768]{};GetModuleFileNameW(nullptr,exePath,static_cast<DWORD>(_countof(exePath)));
  Log("SESSION","BEGIN pid=%lu exe=%ls build=%s segmentLimit=%lu firstChance=%s",
      static_cast<unsigned long>(GetCurrentProcessId()),exePath,build,
