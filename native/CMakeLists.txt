@@ -107,3 +107,15 @@ if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(STATUS "Local Granny SDK not found; set AMPHY_GRANNY_INCLUDE and AMPHY_GRANNY_LIBRARY to enable AmphyGrannyProbe")
  endif()
 endif()
+
+# Asset-specific replay, deliberately not a default CTest: user supplies the
+# local experimental collision file; no proprietary asset is checked in.
+if(WIN32)
+ add_executable(AmphyEditorStairReplay EditorStairReplay.cpp)
+ target_link_libraries(AmphyEditorStairReplay PRIVATE M2PhysicsLib)
+ target_compile_features(AmphyEditorStairReplay PRIVATE cxx_std_20)
+ set_target_properties(AmphyEditorStairReplay PROPERTIES OUTPUT_NAME amphy-editor-stair-replay)
+ if(MSVC)
+  set_property(TARGET AmphyEditorStairReplay PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ endif()
+endif()
