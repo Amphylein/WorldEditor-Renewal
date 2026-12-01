@@ -119,3 +119,14 @@ if(WIN32)
   set_property(TARGET AmphyEditorStairReplay PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
  endif()
 endif()
+
+# Independent Win32 diagnostics test; deliberately separate output directory
+# so its fresh logs never reset those of the editor or another native tool.
+if(MSVC)
+ add_executable(AmphyEditorDiagnosticsTest EditorDiagnosticsTest.cpp)
+ target_compile_features(AmphyEditorDiagnosticsTest PRIVATE cxx_std_20)
+ set_target_properties(AmphyEditorDiagnosticsTest PROPERTIES
+   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/diagnostics-test"
+   MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ add_test(NAME EditorDiagnostics COMMAND AmphyEditorDiagnosticsTest)
+endif()
