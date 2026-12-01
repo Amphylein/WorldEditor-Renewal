@@ -64,7 +64,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "#include \"SceneMap.h\"",
-    "neu": "#include \"SceneMap.h\"\n#include \"../ModernUI/ModernUI.h\""
+    "neu": "#include \"SceneMap.h\"\n#include \"../ModernUI/ModernUI.h\"\n#include \"../DataCtrl/MapAccessorArea.h\""
   },
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
@@ -89,7 +89,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "\tpView->GetWindowRect (&Rect);\n\tSetPerspective (40.0f, float (Rect.Width()) / float (Rect.Height()), 100.0f, 50000.0f);",
-    "neu": "    if(AmphyUI::Enabled())pView->GetClientRect(&Rect);\n    else pView->GetWindowRect(&Rect);\n    if(Rect.Width()<=0||Rect.Height()<=0)return;\n\tSetPerspective (40.0f, float (Rect.Width()) / float (Rect.Height()), 100.0f, 50000.0f);"
+    "neu": "    if(AmphyUI::Enabled())pView->GetClientRect(&Rect);\n    else pView->GetWindowRect(&Rect);\n    if(Rect.Width()<=0||Rect.Height()<=0)return;\n\tif(!AmphyUI::Enabled())SetPerspective (40.0f, float (Rect.Width()) / float (Rect.Height()), 100.0f, 50000.0f);"
   },
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
@@ -144,7 +144,7 @@ const edits=[
   {
     "p": "WorldEditor/MainFrm.cpp",
     "old": "        case ChooseAsset:showMapPage(IDC_MAP_TAB_OBJECT);doc->SetEditingMapAttribute(false);scene->ChangeCursor(static_cast<DWORD>(value));hideMapPage();break;",
-    "neu": "        case ChooseAsset:{\n            if(!scene||scene->PlaytestPreparing())break;\n            scene->ModernCancelObjectGesture();\n            doc->SetActiveMode(ID_VIEW_MAP);\n            doc->SetEditingMapAttribute(false);\n            map->EditingEnd();map->SetHeightEditing(false);map->SetTextureEditing(false);\n            map->SetWaterEditing(false);map->SetAttrEditing(false);map->SetMonsterAreaInfoEditing(false);\n            scene->SetEditingMode(CSceneMap::EDITING_MODE_OBJECT);\n            map->CancelSelect();\n            scene->ChangeCursor(static_cast<DWORD>(value));\n            hideMapPage();\n            AmphyEditorDiag::Log(\"INPUT\",\"Object mode armed crc=%lu\",static_cast<unsigned long>(value));\n            break;\n        }"
+    "neu": "        case Properties:\n        case ChooseAsset:{\n            if(!scene||scene->PlaytestPreparing())break;\n            scene->ModernCancelObjectGesture();\n            doc->SetActiveMode(ID_VIEW_MAP);\n            doc->SetEditingMapAttribute(false);\n            map->EditingEnd();map->SetHeightEditing(false);map->SetTextureEditing(false);\n            map->SetWaterEditing(false);map->SetAttrEditing(false);map->SetMonsterAreaInfoEditing(false);\n            scene->SetEditingMode(CSceneMap::EDITING_MODE_OBJECT);\n            map->CancelSelect();\n            // Synchronize legacy tab state for wheel/key commands which still\n            // call UpdateMapControlBar; never show the hidden panel.\n            for(UINT id:{IDC_MAP_TAB_FILE,IDC_MAP_TAB_TERRAIN,IDC_MAP_TAB_OBJECT,IDC_MAP_TAB_ENVIRONMENT,IDC_MAP_TAB_ATTRIBUTE})\n                m_wndMapCtrlBar.m_pageTab.CheckDlgButton(id,id==IDC_MAP_TAB_OBJECT?BST_CHECKED:BST_UNCHECKED);\n            const DWORD crc=command==Properties?0:static_cast<DWORD>(value);\n            scene->ChangeCursor(crc);\n            hideMapPage();\n            AmphyEditorDiag::Log(\"INPUT\",\"Object mode armed crc=%lu\",static_cast<unsigned long>(crc));\n            break;\n        }"
   },
   {
     "p": "WorldEditor/MainFrm.cpp",
@@ -169,12 +169,62 @@ const edits=[
   {
     "p": "WorldEditor/ModernUI/ModernUI.cpp",
     "old": "    ImGui::SeparatorText(\"Object transforms\");",
-    "neu": "    ImGui::SeparatorText(\"Object transforms\");\n    if(AmphyEditorDiagUI::Button(\"Select / move objects\"))post(ChooseAsset,0);\n    ImGui::TextWrapped(\"RMB orbit | LMB place or select | drag object to move | empty-space or Shift+drag box-select | Ctrl+click add | Del delete | Esc clear\");"
+    "neu": "    ImGui::SeparatorText(\"Object transforms\");\n    ImGui::BeginDisabled(!allowed);\n    if(AmphyEditorDiagUI::Button(\"Select / move objects\"))post(ChooseAsset,0);\n    ImGui::EndDisabled();\n    ImGui::TextWrapped(\"RMB orbit | LMB place or select | drag object to move | empty-space or Shift+drag box-select | Ctrl+click add | Del delete | Esc clear\");"
   },
   {
     "p": "WorldEditor/ModernUI/ModernUI.cpp",
     "old": "    ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());\n}\n}",
     "neu": "    if(ready&&inMap&&scene&&scene->ModernObjectMode()){\n        RECT rect{};\n        if(scene->ModernMarquee(rect)){\n            const auto base=ImGui::GetMainViewport()->Pos;\n            auto* draw=ImGui::GetForegroundDrawList(ImGui::GetMainViewport());\n            const ImVec2 a(base.x+rect.left,base.y+rect.top),b(base.x+rect.right,base.y+rect.bottom);\n            draw->AddRectFilled(a,b,IM_COL32(70,150,240,45));\n            draw->AddRect(a,b,IM_COL32(110,185,255,255),0,0,1.5f);\n        }\n    }\n    ImGui::Render();ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData());\n}\n}"
+  },
+  {
+    "p": "WorldEditor/MainFrm.cpp",
+    "old": "        case Properties:showMapPage(IDC_MAP_TAB_OBJECT);break;\n",
+    "neu": "        // Modern object workspace is dispatched with ChooseAsset below.\n"
+  },
+  {
+    "p": "WorldEditor/ModernUI/ModernUI.cpp",
+    "old": "        ImGui::TextDisabled(\"Select a property to arm the existing placement cursor\");",
+    "neu": "        const DWORD armed=ready&&inMap?scene->GetCursorRenererPointer()->GetCurrentCRC():0;\n        if(armed)ImGui::Text(\"Armed placement CRC: %lu\",static_cast<unsigned long>(armed));\n        else ImGui::TextDisabled(\"No asset armed: object selection mode\");\n        ImGui::BeginDisabled(!ready||scene->PlaytestPreparing());\n        if(AmphyEditorDiagUI::Button(\"Select / move objects##assets\"))post(ChooseAsset,0);\n        ImGui::EndDisabled();\n        ImGui::TextDisabled(\"Catalogue highlight is preview only; armed CRC is the active cursor.\");"
+  },
+  {
+    "p": "WorldEditor/ModernUI/ModernUI.cpp",
+    "old": "            ImGui::Text(\"Selected objects: %d\",map->GetSelectedObjectCount());",
+    "neu": "            int selectedCount=0;\n            for(BYTE slot=0;slot<9;++slot){\n                CAreaAccessor* area=nullptr;\n                if(map->GetArea(slot,&area)&&area)selectedCount+=area->GetSelectedObjectCount();\n            }\n            ImGui::Text(\"Selected objects: %d\",selectedCount);"
+  },
+  {
+    "p": "WorldEditor/ModernUI/ModernUI.cpp",
+    "old": "            if(AmphyEditorDiagUI::Checkbox(\"Show physics capsule\",&capsule))scene->SetPlaytestShowCapsule(capsule);",
+    "neu": "            if(AmphyEditorDiagUI::Checkbox(\"Show physics capsule\",&capsule)){\n                scene->SetPlaytestShowCapsule(capsule);\n                AmphyEditorDiag::Log(\"PLAYTEST\",\"Capsule visible=%d\",int(scene->PlaytestShowCapsule()));\n            }"
+  },
+  {
+    "p": "WorldEditor/Scene/SceneMap.h",
+    "old": "        bool PlaytestPreparing() const { return m_playBuildProcess!=nullptr; }",
+    "neu": "        bool PlaytestPreparing() const { return m_playBuildProcess!=nullptr||m_modernPendingPlay; }"
+  },
+  {
+    "p": "WorldEditor/Scene/SceneMap.cpp",
+    "old": "    if(m_playActive||m_playBuildProcess||!m_pMapManagerAccessor||!m_pMapManagerAccessor->IsMapReady())return;",
+    "neu": "    if(m_playActive||m_playBuildProcess||m_modernPendingPlay||!m_pMapManagerAccessor||!m_pMapManagerAccessor->IsMapReady()){\n        AmphyEditorDiag::Log(\"PLAYTEST\",\"Start ignored: already active/preparing or no ready map\");return;\n    }"
+  },
+  {
+    "p": "WorldEditor/WorldEditorView.cpp",
+    "old": "void CWorldEditorView::UpdateCursorPosition (int ix, int iy)\n{\n\tCRect Rect;\n\tGetWindowRect (&Rect);",
+    "neu": "void CWorldEditorView::UpdateCursorPosition (int ix, int iy)\n{\n\tCRect Rect;\n    if(AmphyUI::Enabled())GetClientRect(&Rect);else GetWindowRect(&Rect);\n    if(Rect.Width()<=0||Rect.Height()<=0)return;"
+  },
+  {
+    "p": "WorldEditor/WorldEditorView.cpp",
+    "old": "\tCRect Rect;\n\tGetWindowRect (&Rect);\n\n\tfloat fFOV = m_pDlgPerspective->GetFOV();",
+    "neu": "\tCRect Rect;\n    if(AmphyUI::Enabled())GetClientRect(&Rect);else GetWindowRect(&Rect);\n    if(Rect.Width()<=0||Rect.Height()<=0)return;\n\n\tfloat fFOV = m_pDlgPerspective->GetFOV();"
+  },
+  {
+    "p": "WorldEditor/DataCtrl/MapAccessorArea.cpp",
+    "old": "int CAreaAccessor::GetPickedObjectIndex()\n{\n\tfor (DWORD i = 0; i < m_ObjectInstanceVector.size(); ++i)\n\t{\n\t\tconst TObjectInstance * c_pObjectInstance = m_ObjectInstanceVector[i];\n\n\t\tif (prt::PROPERTY_TYPE_BUILDING == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tif (c_pObjectInstance->pThingInstance)\n\t\t\t{\n\t\t\t\tfloat fu, fv, ft;\n\t\t\t\tif (c_pObjectInstance->pThingInstance->Intersect (&fu, &fv, &ft))\n\t\t\t\t{\n\t\t\t\t\treturn i;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\telse if (prt::PROPERTY_TYPE_DUNGEON_BLOCK == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tif (c_pObjectInstance->pDungeonBlock)\n\t\t\t{\n\t\t\t\tfloat fu, fv, ft;\n\t\t\t\tD3DXMATRIX & rmatTransform = c_pObjectInstance->pDungeonBlock->GetTransform();\n\t\t\t\tif (c_pObjectInstance->pDungeonBlock->Intersect (&fu, &fv, &ft))\n\t\t\t\t{\n\t\t\t\t\treturn i;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\telse if (prt::PROPERTY_TYPE_AMBIENCE == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tTAmbienceInstance * pAmbienceInstance = c_pObjectInstance->pAmbienceInstance;\n\t\t\tif (pAmbienceInstance->Picking())\n\t\t\t{\n\t\t\t\treturn i;\n\t\t\t}\n\t\t}\n\t}\n\n\treturn -1;\n}\n\n",
+    "neu": "int CAreaAccessor::GetPickedObjectIndex()\n{\n\tfor (DWORD i = 0; i < m_ObjectInstanceVector.size() && i < m_ObjectDataVector.size(); ++i)\n\t{\n\t\tconst TObjectInstance * c_pObjectInstance = m_ObjectInstanceVector[i];\n        if(!c_pObjectInstance)continue;\n\n\t\tif (prt::PROPERTY_TYPE_BUILDING == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tif (c_pObjectInstance->pThingInstance)\n\t\t\t{\n\t\t\t\tfloat fu, fv, ft;\n\t\t\t\tif (c_pObjectInstance->pThingInstance->Intersect (&fu, &fv, &ft))\n\t\t\t\t{\n\t\t\t\t\treturn i;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\telse if (prt::PROPERTY_TYPE_DUNGEON_BLOCK == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tif (c_pObjectInstance->pDungeonBlock)\n\t\t\t{\n\t\t\t\tfloat fu, fv, ft;\n\t\t\t\tD3DXMATRIX & rmatTransform = c_pObjectInstance->pDungeonBlock->GetTransform();\n\t\t\t\tif (c_pObjectInstance->pDungeonBlock->Intersect (&fu, &fv, &ft))\n\t\t\t\t{\n\t\t\t\t\treturn i;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\telse if (prt::PROPERTY_TYPE_AMBIENCE == c_pObjectInstance->dwType)\n\t\t{\n\t\t\tTAmbienceInstance * pAmbienceInstance = c_pObjectInstance->pAmbienceInstance;\n\t\t\tif (pAmbienceInstance&&pAmbienceInstance->Picking())\n\t\t\t{\n\t\t\t\treturn i;\n\t\t\t}\n\t\t}\n\t}\n\n\treturn -1;\n}\n\n"
+  },
+  {
+    "p": "WorldEditor/DataCtrl/MapAccessorArea.cpp",
+    "old": "const CArea::TObjectData* CAreaAccessor::GetLastSelectedObjectData() const\n{\n\tif (m_SelectObjectList.empty())\n\t{\n\t\treturn nullptr;\n\t}\n\n\tconst SSelectObject& rSelectObject = m_SelectObjectList.back();\n\n\treturn &m_ObjectDataVector[rSelectObject.dwIndex];\n}\n\n",
+    "neu": "const CArea::TObjectData* CAreaAccessor::GetLastSelectedObjectData() const\n{\n\tif (m_SelectObjectList.empty())\n\t{\n\t\treturn nullptr;\n\t}\n\n\tconst SSelectObject& rSelectObject = m_SelectObjectList.back();\n\n\tif(rSelectObject.dwIndex>=m_ObjectDataVector.size())return nullptr;\n\treturn &m_ObjectDataVector[rSelectObject.dwIndex];\n}\n\n"
   }
 ];
 const apply=function apply(s,e){
