@@ -64,3 +64,13 @@ else()
  target_compile_options(AmphyEditorMapInputsTest PRIVATE -UNDEBUG)
 endif()
 add_test(NAME EditorMapInputParser COMMAND AmphyEditorMapInputsTest)
+
+# Test the shared controller from the isolated M2PHYSICS_ROOT checkout.
+# The upstream suite is disabled above to keep the editor tool build small.
+add_executable(AmphyEditorGroundControllerTest "${M2PHYSICS_ROOT}/M2PhysicsLib/tests/GroundCharacterControllerTests.cpp")
+target_link_libraries(AmphyEditorGroundControllerTest PRIVATE M2PhysicsLib)
+target_compile_features(AmphyEditorGroundControllerTest PRIVATE cxx_std_20)
+if(MSVC)
+ set_property(TARGET AmphyEditorGroundControllerTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+add_test(NAME EditorGroundController COMMAND AmphyEditorGroundControllerTest)
