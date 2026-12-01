@@ -31,8 +31,17 @@ bool detailedStairsEnabled() noexcept {
  return getenv_s(&required,value,sizeof(value),"AMPHY_EDITOR_DETAILED_STAIRS")==0 &&
         required==2 && value[0]=='1';
 }
+bool adaptiveStairsEnabled() noexcept {
+#ifdef AMPHY_EDITOR_ADAPTIVE_STAIRS
+ char value[8]{};size_t required=0;
+ return getenv_s(&required,value,sizeof(value),"AMPHY_EDITOR_ADAPTIVE_STAIRS")==0 &&
+        required==2 && value[0]=='1';
+#else
+ return false;
+#endif
+}
 struct State {
- CharacterProfile playProfile=EditorPlayProfile(detailedStairsEnabled());
+ CharacterProfile playProfile=EditorPlayProfile(detailedStairsEnabled(),adaptiveStairsEnabled());
  std::unique_ptr<RuntimePhysicsFacade> facade;
  std::unique_ptr<RuntimePhysicsFacade> labFacade;
  A::Scene scene;
@@ -209,6 +218,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,con
   s->player={center,true,hit.normal};s->playing=true;
   std::fprintf(stderr,"[INFO] Playtest profile: step up %.1f cm, step down %.1f cm, radius %.1f cm, detailed descent %s\n",
                profile.maxStepUpCm,profile.maxStepDownCm,profile.radiusCm,profile.detailedStairDescent?"on":"off");
+  std::fprintf(stderr,"[INFO] Adaptive stair assistance: %s\n",adaptiveStairsEnabled()?"on":"off");
   playOutput(s->player,profile,0,*out);return 1;
  }catch(...){return 0;}
 }
