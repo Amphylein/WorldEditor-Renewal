@@ -255,7 +255,7 @@ for(const e of edits){
  const entry=changes.get(file);
  // Upgrade the exact previous generated block as well as clean installs.
  if(e.upgradeFrom){
-  const escaped=e.upgradeFrom.replace(/[.*+?^${}()|[\]\\]/g,'\\ const entry=changes.get(file);entry.source=apply(entry.source,e);').replace(/\r?\n/g,'\\r?\\n');
+  const escaped=e.upgradeFrom.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').replace(/\r?\n/g,'\\r?\\n');
   if(new RegExp(escaped).test(entry.source))
    entry.source=apply(entry.source,{p:e.p,old:e.upgradeFrom,neu:e.neu});
  }
