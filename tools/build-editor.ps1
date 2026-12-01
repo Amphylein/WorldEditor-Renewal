@@ -1,4 +1,4 @@
-# Windows PowerShell 5.1 compatible. Run from VS Developer PowerShell.
+# Windows PowerShell 5.1 compatible. MSBuild discovered via vswhere; CMake still requires the installed x64 C++/MFC toolchain.
 param(
     [Parameter(Mandatory=$true)][string]$AC,
     [switch]$ReuseStagedEditor
@@ -9,7 +9,10 @@ $AC = (Resolve-Path -LiteralPath $AC).Path
 $Client = Join-Path $AC 'metin2_client\Srcs\Client'
 $Staged = Join-Path $Client 'WorldEditor'
 if (!(Test-Path -LiteralPath (Join-Path $Client 'Metin2Client.sln'))) { throw 'Wrong AC_work path' }
-if (!(Get-Command msbuild.exe -ErrorAction SilentlyContinue)) { throw 'Use the VS 2026 Developer PowerShell with C++/MFC x64' }
+$VsWhere = Join-Path (Get-Item 'Env:ProgramFiles(x86)').Value 'Microsoft Visual Studio\Installer\vswhere.exe'
+if (!(Test-Path -LiteralPath $VsWhere -PathType Leaf)) { throw "vswhere not found: $VsWhere" }
+$MSBuild = & $VsWhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\amd64\MSBuild.exe' | Select-Object -First 1
+if ($LASTEXITCODE -ne 0 -or !$MSBuild -or !(Test-Path -LiteralPath $MSBuild -PathType Leaf)) { throw 'MSBuild not found' }
 function Run([string]$Program,[string[]]$Arguments) {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program failed ($LASTEXITCODE)" }
@@ -47,7 +50,7 @@ try {
         $env:AMPHY_EDITOR_PHYSICS_DLL = $OldBridge
         $env:AMPHY_EDITOR_PHYSICS_SMOKE = $OldSmoke
     }
-    Run 'msbuild.exe' @((Join-Path $Staged 'WorldEditor.vcxproj'),'/m','/p:Configuration=Debug','/p:Platform=x64',"/p:SolutionDir=$Client/","/bl:$Root\WorldEditor-build.binlog")
+    Run $MSBuild @((Join-Path $Staged 'WorldEditor.vcxproj'),'/m','/p:Configuration=Debug','/p:Platform=x64',"/p:SolutionDir=$Client/","/bl:$Root\WorldEditor-build.binlog")
     Get-ChildItem -LiteralPath $Native -Recurse -File | Where-Object { $_.Name -match '^(amphy-editor-.*\.(exe|dll)|amphycol-converter.exe|m2-collision-generator.exe)$' } | Select-Object FullName
     Get-ChildItem -LiteralPath (Join-Path $Client 'bin') -Recurse -Filter '*WorldEditor*.exe' | Select-Object FullName
 } finally { Pop-Location }
