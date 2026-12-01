@@ -36,7 +36,7 @@ bool replay(const A::Scene& scene,bool detailed,float speed,bool reflect){
  const float half=p.radiusCm+p.cylinderHalfHeightCm+p.skinWidthCm;
  GroundCharacterController ctrl(world,p);
  CharacterState state{{0,-1000*sign,base+half},true,{0,0,1}};
- std::cout<<"profile="<<p.maxStepUpCm<<" speed="<<speed<<" reflected="<<reflect<<"\n";
+ std::cout<<"profile="<<p.maxStepUpCm<<" edgeDescent="<<p.detailedStairDescent<<" speed="<<speed<<" reflected="<<reflect<<"\n";
  auto traverse=[&](float target,float direction){
   int stuck=0;
   const int limit=static_cast<int>(std::ceil(3000.f/speed*60.f))+180;
@@ -57,14 +57,49 @@ bool replay(const A::Scene& scene,bool detailed,float speed,bool reflect){
   }
   std::cout<<"TIMEOUT y="<<state.positionCm.y*sign<<" feet="<<state.positionCm.z-half-base<<"\n";return false;
  };
- if(!traverse(700,1))return false;
+ std::cout<<"ASCENT\n";
+ const bool reachedTop=traverse(700,1);
  const auto top=world.RayCast({0,700*sign,base+1000},{0,0,-1000},QueryMask::Ground);
+ require(top.hit&&top.position.z>base+100.f,"top floor missing");
  const float topGap=state.positionCm.z-half-top.position.z;
  std::cout<<"TOP feet="<<state.positionCm.z-half-base<<" gap="<<topGap<<"\n";
- if(!top.hit||std::abs(topGap)>1.f)return false;
- if(!traverse(-1000,-1))return false;
+ const bool ascentOk=reachedTop&&std::abs(topGap)<=1.f;
+ // Always test descent independently, including if ascent has regressed.
+ state={{0,700*sign,top.position.z+half},true,top.normal};
+ require(!world.CapsuleOverlaps(state.positionCm,p.cylinderHalfHeightCm,p.radiusCm,
+           QueryMask::Blocker|QueryMask::Kinematic),"top spawn overlaps");
+ std::cout<<"DESCENT\n";
+ const bool reachedBottom=traverse(-1000,-1);
  std::cout<<"BOTTOM feet="<<state.positionCm.z-half-base<<"\n";
- return std::abs(state.positionCm.z-half-base)<=1.f;
+ const bool descentOk=reachedBottom&&std::abs(state.positionCm.z-half-base)<=1.f;
+ std::cout<<"ASCENT "<<(ascentOk?"PASS":"FAIL")<<" DESCENT "<<(descentOk?"PASS":"FAIL")<<"\n";
+ return ascentOk&&descentOk;
+}
+}
+namespace {
+void safety(){
+ const auto p=AmphyEditor::EditorPlayProfile(true);
+ const float h=p.radiusCm+p.cylinderHalfHeightCm+p.skinWidthCm;
+ PhysicsConfig config;config.workerThreads=1;std::string error;
+ {
+  PhysicsWorld world;require(world.Initialize(config,&error),"safety world init");
+  require(world.AddStaticBox({-100,0,-10},{100,200,10}).IsValid(),"upper ground");
+  require(world.AddStaticBox({100,0,-110},{100,200,10}).IsValid(),"lower ground");
+  GroundCharacterController ctrl(world,p);
+  CharacterState state{{-100,0,h},true,{0,0,1}};
+  for(int n=0;n<180;++n)state=ctrl.SimulateVelocity(state,{100,0,0},1.f/60.f).state;
+  require(state.positionCm.x<35.f&&std::abs(state.positionCm.z-h)<2.f,"unsafe 100 cm drop accepted");
+ }
+ {
+  PhysicsWorld world;require(world.Initialize(config,&error),"wall world init");
+  require(world.AddStaticBox({0,0,-10},{500,200,10}).IsValid(),"flat ground");
+  require(world.AddStaticBox({100,0,100},{10,200,100},{},CollisionRole::Blocker).IsValid(),"wall");
+  GroundCharacterController ctrl(world,p);
+  CharacterState state{{0,0,h},true,{0,0,1}};
+  for(int n=0;n<180;++n)state=ctrl.SimulateVelocity(state,{100,0,0},1.f/60.f).state;
+  require(state.positionCm.x<70.f&&std::abs(state.positionCm.z-h)<2.f,"wall crossed");
+ }
+ std::cout<<"Detailed profile wall/drop safety passed\n";
 }
 }
 int wmain(int argc,wchar_t** argv){
@@ -74,7 +109,8 @@ int wmain(int argc,wchar_t** argv){
   if(!A::ReadFile(std::filesystem::path(argv[1]),scene,nullptr,&error))throw std::runtime_error(error);
   require(scene.assets.size()==1&&scene.instances.size()==1&&identity(scene.instances[0].transform),"expected one identity asset");
   const auto standard=AmphyEditor::EditorPlayProfile(false),detail=AmphyEditor::EditorPlayProfile(true);
-  require(standard.maxStepUpCm==25.f&&detail.maxStepUpCm==35.f&&standard.radiusCm==detail.radiusCm&&standard.maxStepDownCm==detail.maxStepDownCm,"profile isolation failed");
+  require(standard.maxStepUpCm==25.f&&detail.maxStepUpCm==35.f&&standard.radiusCm==detail.radiusCm&&standard.maxStepDownCm==detail.maxStepDownCm&&!standard.detailedStairDescent&&detail.detailedStairDescent,"profile isolation failed");
+  safety();
   const bool baseline=replay(scene,false,200,false);
   std::cout<<"BASELINE "<<(baseline?"PASS":"BLOCKED")<<"\n";
   bool ok=true;
