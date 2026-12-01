@@ -4,7 +4,10 @@
 namespace AmphyEditor {
 inline M2Physics::CharacterProfile EditorPlayProfile(bool detailedStairs) noexcept {
     auto p=M2Physics::PlayerCharacterProfile();
-    if(detailedStairs)p.maxStepUpCm=35.0f;
+    if(detailedStairs){
+        p.maxStepUpCm=35.0f;
+        p.detailedStairDescent=true;
+    }
     return p;
 }
 }
