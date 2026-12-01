@@ -172,8 +172,8 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,con
   const Vec3 center{hit.position.x,hit.position.y,hit.position.z+profile.cylinderHalfHeightCm+profile.radiusCm+profile.skinWidthCm};
   if(world->CapsuleOverlaps(center,profile.cylinderHalfHeightCm,profile.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return 0;
   s->player={center,true,hit.normal};s->playing=true;
-  std::fprintf(stderr,"[INFO] Playtest profile: step up %.1f cm, step down %.1f cm, radius %.1f cm\n",
-               profile.maxStepUpCm,profile.maxStepDownCm,profile.radiusCm);
+  std::fprintf(stderr,"[INFO] Playtest profile: step up %.1f cm, step down %.1f cm, radius %.1f cm, detailed descent %s\n",
+               profile.maxStepUpCm,profile.maxStepDownCm,profile.radiusCm,profile.detailedStairDescent?"on":"off");
   playOutput(s->player,profile,0,*out);return 1;
  }catch(...){return 0;}
 }
