@@ -89,6 +89,7 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpen(const wchar_t* path
   if(!A::ReadFile(std::filesystem::path(path),scene,&file,&error,limits))throw std::runtime_error(error);
   if(scene.name!=map)throw std::runtime_error("Scene map name does not match");
   auto state=std::make_unique<State>();
+  state->nextPlacedId=nextId(scene.instances);
   state->facade=activate(scene,file);state->scene=std::move(scene);
   message(output,outputSize,"");return state.release();
  }catch(const std::exception& e){message(output,outputSize,e.what());return nullptr;}
@@ -159,6 +160,7 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpenVerified(const wchar
     }
    }
   }catch(...){state->liveIndex={};} // failure never disables normal playtest
+  state->nextPlacedId=nextId(scene.instances);
   state->facade=activate(scene,file);state->scene=std::move(scene);
   message(output,outputSize,"");return state.release();
  }catch(const std::exception& e){message(output,outputSize,e.what());return nullptr;}
@@ -232,6 +234,10 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
  }catch(...){return 0;}
 }
 
+extern "C" __declspec(dllexport) int AmphyEditorBridgeWorldReady(void* handle) noexcept {
+ auto* s=static_cast<State*>(handle);
+ return s&&s->owner==std::this_thread::get_id()&&s->facade&&s->facade->GetReadyWorld()?1:0;
+}
 extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveReady(void* handle) noexcept {
  auto* s=static_cast<State*>(handle);
 #ifdef AMPHY_EDITOR_LIVE_INSTANCES
