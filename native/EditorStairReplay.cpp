@@ -15,7 +15,7 @@ bool identity(const A::Transform& t){
  return t.translationCm.x==0&&t.translationCm.y==0&&t.translationCm.z==0&&
  t.rotation.x==0&&t.rotation.y==0&&t.rotation.z==0&&std::abs(t.rotation.w)==1;
 }
-bool replay(const A::Scene& scene,bool detailed,float speed,bool reflect){
+bool replay(const A::Scene& scene,bool detailed,float speed,bool reflect,float xOffset=0,float phase=0,float drift=0){
  PhysicsWorld world; PhysicsConfig config;config.workerThreads=1;std::string error;
  require(world.Initialize(config,&error),"world initialization failed");
  constexpr float base=16383.5f;
@@ -35,41 +35,54 @@ bool replay(const A::Scene& scene,bool detailed,float speed,bool reflect){
  const auto p=AmphyEditor::EditorPlayProfile(detailed);
  const float half=p.radiusCm+p.cylinderHalfHeightCm+p.skinWidthCm;
  GroundCharacterController ctrl(world,p);
- CharacterState state{{0,-1000*sign,base+half},true,{0,0,1}};
- std::cout<<"profile="<<p.maxStepUpCm<<" edgeDescent="<<p.detailedStairDescent<<" speed="<<speed<<" reflected="<<reflect<<"\n";
+ const float bottomY=-1000+phase,topY=700+phase;
+ CharacterState state{{xOffset,bottomY*sign,base+half},true,{0,0,1}};
+ std::cout<<"profile="<<p.maxStepUpCm<<" edgeDescent="<<p.detailedStairDescent<<" speed="<<speed<<" reflected="<<reflect<<" x="<<xOffset<<" phase="<<phase<<" drift="<<drift<<"\n";
  auto traverse=[&](float target,float direction){
-  int stuck=0;
+  int stuck=0,maxStuck=0,stalledTicks=0,ticks=0;
+  const float startY=state.positionCm.y*sign;
+  const float startX=state.positionCm.x;
+  auto summary=[&](){std::cout<<"MOTION ticks="<<ticks<<" stalledTicks="<<stalledTicks<<" maxConsecutiveStall="<<maxStuck<<"\n";};
   const int limit=static_cast<int>(std::ceil(3000.f/speed*60.f))+180;
   for(int n=0;n<limit;++n){
    const auto before=state.positionCm;
    float remain=(target-before.y*sign)*direction;
-   if(remain<.05f)return state.grounded;
+   if(remain<.05f){summary();return state.grounded&&(!detailed||maxStuck<=2);}
    const float v=std::min(speed,remain*60.f);
-   auto moved=ctrl.SimulateVelocity(state,{0,sign*direction*v,0},1.f/60.f);
+   const float wantedX=startX+drift*(before.y*sign-startY);
+   const float vx=std::clamp((wantedX-before.x)*60.f+drift*direction*v,-speed*.1f,speed*.1f);
+   auto moved=ctrl.SimulateVelocity(state,{vx,sign*direction*v,0},1.f/60.f);
    state=moved.state;
-   if(std::abs(state.positionCm.y-before.y)<.01f)++stuck;else stuck=0;
+   ++ticks;
+   if(std::abs(state.positionCm.y-before.y)<.01f){
+    ++stuck;++stalledTicks;maxStuck=std::max(maxStuck,stuck);
+    if(stuck==3)std::cout<<"STALL x="<<state.positionCm.x<<" y="<<state.positionCm.y*sign
+       <<" feet="<<state.positionCm.z-half-base<<" blocked="<<moved.blocked
+       <<" step="<<moved.steppedUp<<" slide="<<moved.wallSlide<<" drop="<<moved.dropRejected<<"\n";
+   }else stuck=0;
    if(stuck>=30){
     std::cout<<"STUCK y="<<state.positionCm.y*sign<<" feet="<<state.positionCm.z-half-base
       <<" grounded="<<state.grounded<<" blocked="<<moved.blocked
       <<" step="<<moved.steppedUp<<" slide="<<moved.wallSlide<<" drop="<<moved.dropRejected<<"\n";
-    return false;
+    summary();return false;
    }
   }
-  std::cout<<"TIMEOUT y="<<state.positionCm.y*sign<<" feet="<<state.positionCm.z-half-base<<"\n";return false;
+  summary();std::cout<<"TIMEOUT y="<<state.positionCm.y*sign<<" feet="<<state.positionCm.z-half-base<<"\n";return false;
  };
  std::cout<<"ASCENT\n";
- const bool reachedTop=traverse(700,1);
- const auto top=world.RayCast({0,700*sign,base+1000},{0,0,-1000},QueryMask::Ground);
+ const bool reachedTop=traverse(topY,1);
+ const float topX=xOffset+drift*(topY-bottomY);
+ const auto top=world.RayCast({topX,topY*sign,base+1000},{0,0,-1000},QueryMask::Ground);
  require(top.hit&&top.position.z>base+100.f,"top floor missing");
  const float topGap=state.positionCm.z-half-top.position.z;
  std::cout<<"TOP feet="<<state.positionCm.z-half-base<<" gap="<<topGap<<"\n";
  const bool ascentOk=reachedTop&&std::abs(topGap)<=1.f;
  // Always test descent independently, including if ascent has regressed.
- state={{0,700*sign,top.position.z+half},true,top.normal};
+ state={{topX,topY*sign,top.position.z+half},true,top.normal};
  require(!world.CapsuleOverlaps(state.positionCm,p.cylinderHalfHeightCm,p.radiusCm,
            QueryMask::Blocker|QueryMask::Kinematic),"top spawn overlaps");
  std::cout<<"DESCENT\n";
- const bool reachedBottom=traverse(-1000,-1);
+ const bool reachedBottom=traverse(bottomY,-1);
  std::cout<<"BOTTOM feet="<<state.positionCm.z-half-base<<"\n";
  const bool descentOk=reachedBottom&&std::abs(state.positionCm.z-half-base)<=1.f;
  std::cout<<"ASCENT "<<(ascentOk?"PASS":"FAIL")<<" DESCENT "<<(descentOk?"PASS":"FAIL")<<"\n";
@@ -115,8 +128,15 @@ int wmain(int argc,wchar_t** argv){
   std::cout<<"BASELINE "<<(baseline?"PASS":"BLOCKED")<<"\n";
   bool ok=true;
   for(bool reflect:{false,true})for(float speed:{200.f,450.f}){
-    const bool pass=replay(scene,true,speed,reflect);
-    std::cout<<(pass?"PASS":"FAIL")<<"\n";ok=pass&&ok;
+    for(int variant=0;variant<3;++variant){
+      // Change initial phase relative to tread edges and include a mild
+      // diagonal path. Exact 60 Hz movement is otherwise deterministic.
+      const float x=variant==0?0.f:variant==1?-30.f:30.f;
+      const float phase=variant==0?0.f:variant==1?1.7f:3.1f;
+      const float drift=variant==2?-0.025f:0.f;
+      const bool pass=replay(scene,true,speed,reflect,x,phase,drift);
+      std::cout<<(pass?"PASS":"FAIL")<<"\n";ok=pass&&ok;
+    }
   }
   return ok?0:1;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 2;}
