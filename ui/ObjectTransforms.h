@@ -88,7 +88,7 @@ inline void Execute(LPARAM token,CMapManagerAccessor* map,CSceneMap* scene,bool 
         map->BackupObjectCurrent();
     }else{
         if(scene->GetCursorRenererPointer()->GetCurrentCRC()!=r.crc||!r.crc||
-           !std::isfinite(r.gridCm)||r.gridCm<10||r.gridCm>500||r.ambienceCm>10000){
+           !std::isfinite(r.gridCm)||r.gridCm<10||r.gridCm>10000||r.ambienceCm>10000){
             reject("stale cursor or invalid placement settings");return;
         }
         AmphyEditorDiag::Log("TRANSFORM","Placement crc=%lu height=%.2f yaw=%.1f pitch=%.1f roll=%.1f grid=%d gridCm=%.1f random=%d",
