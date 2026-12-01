@@ -18,6 +18,8 @@ inline std::atomic<const char*> phase{"startup"};
 inline volatile LONG firstChanceCount=0;
 inline wchar_t dir[32768]{},current[32768]{},previous[32768]{},crashPath[32768]{};
 inline LPTOP_LEVEL_EXCEPTION_FILTER previousFilter=nullptr;
+inline ULONG_PTR editorBase=0;
+inline volatile LONG fatalCount=0;
 
 inline bool Enabled() noexcept {return enabled.load(std::memory_order_relaxed);}
 inline void Phase(const char* label) noexcept {phase.store(label,std::memory_order_relaxed);}
@@ -81,7 +83,7 @@ inline void CrashRecord(EXCEPTION_POINTERS* e,bool fatal) noexcept {
  VirtualQuery(r->ExceptionAddress,&mem,sizeof(mem));
  const auto address=reinterpret_cast<ULONG_PTR>(r->ExceptionAddress);
  const auto base=reinterpret_cast<ULONG_PTR>(mem.AllocationBase);
- const auto exe=reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr));
+ const auto exe=editorBase;
  const auto op=r->NumberParameters>=2?r->ExceptionInformation[0]:0;
  const auto target=r->NumberParameters>=2?r->ExceptionInformation[1]:0;
  char line[1024]{};
@@ -101,10 +103,10 @@ inline LONG CALLBACK FirstChance(EXCEPTION_POINTERS* e) noexcept {
  return EXCEPTION_CONTINUE_SEARCH;
 }
 inline LONG WINAPI Fatal(EXCEPTION_POINTERS* e) noexcept {
- CrashRecord(e,true);
+ if(InterlockedIncrement(&fatalCount)==1)CrashRecord(e,true);
  return previousFilter&&previousFilter!=Fatal?previousFilter(e):EXCEPTION_CONTINUE_SEARCH;
 }
-inline bool Init() noexcept {
+inline bool Init(const char* build) noexcept {
  if(Enabled())return true;
  const DWORD n=GetModuleFileNameW(nullptr,dir,static_cast<DWORD>(_countof(dir)));
  if(!n||n>=_countof(dir))return false;
@@ -131,12 +133,13 @@ inline bool Init() noexcept {
   if(crashFile!=INVALID_HANDLE_VALUE)CloseHandle(crashFile);
   CloseHandle(sessionLock);logFile=crashFile=sessionLock=INVALID_HANDLE_VALUE;return false;
  }
+ editorBase=reinterpret_cast<ULONG_PTR>(GetModuleHandleW(nullptr));
  enabled.store(true,std::memory_order_relaxed);
  const auto veh=AddVectoredExceptionHandler(1,FirstChance);
  previousFilter=SetUnhandledExceptionFilter(Fatal);
  wchar_t exePath[32768]{};GetModuleFileNameW(nullptr,exePath,static_cast<DWORD>(_countof(exePath)));
- Log("SESSION","BEGIN pid=%lu exe=%ls build=%s %s segmentLimit=%lu firstChance=%s",
-     static_cast<unsigned long>(GetCurrentProcessId()),exePath,__DATE__,__TIME__,
+ Log("SESSION","BEGIN pid=%lu exe=%ls build=%s segmentLimit=%lu firstChance=%s",
+     static_cast<unsigned long>(GetCurrentProcessId()),exePath,build,
      static_cast<unsigned long>(SegmentLimit),veh?"enabled":"unavailable");
  // Handles and handler remain valid through static destruction, then Windows
  // closes them at process termination. No logging during high-frequency frames.
