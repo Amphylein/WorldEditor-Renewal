@@ -82,7 +82,7 @@ async function prepare(root,bindings,configDir,stage){
    const assetId=assetIds.get(item.crc),sectors=s.width*s.height;
    placed.push([assetId,item.x,-item.y,item.z,...mapRotation(item.ypr)]);
    // Match the exact ID/cell assignment in native/MapCompile.cpp.
-   const cell=Math.floor(-item.y/SECTOR)*s.width+Math.floor(item.x/SECTOR)+1;
+   const cell=Math.floor(Math.fround(-item.y)/SECTOR)*s.width+Math.floor(Math.fround(item.x)/SECTOR)+1;
    liveRows.push([sectors+placed.length,item.crc,sectors+assetId,cell]);
   }
  }
