@@ -48,7 +48,9 @@ inline void Rotate() noexcept {
  written=0;
 }
 inline void Log(const char* category,const char* format,...) noexcept {
- if(!Enabled())return;
+ static thread_local bool inside=false;
+ if(!Enabled()||inside)return;
+ inside=true;
  char message[2048]{},line[2304]{};
  va_list args;va_start(args,format);
  _vsnprintf_s(message,sizeof(message),_TRUNCATE,format,args);va_end(args);
@@ -70,6 +72,7 @@ inline void Log(const char* category,const char* format,...) noexcept {
   }
  }
  ReleaseSRWLockExclusive(&lock);
+ inside=false;
 }
 inline bool Interesting(DWORD c) noexcept {
  return c==EXCEPTION_ACCESS_VIOLATION||c==EXCEPTION_BREAKPOINT||
