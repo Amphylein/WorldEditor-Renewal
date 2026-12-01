@@ -253,6 +253,12 @@ void CSceneMap::OnRender (BOOL bClear)
 			// End Dungeon Rendering - Without Environment
 		}
 
+		// AMPHY_EMBEDDED_GR2_FX_PASS: opaque depth is ready; draw alpha/additive world meshes.
+		if (m_bObjectRenderingOn)
+		{
+			SetDiffuseOperation();
+			m_pMapAccessor->RenderBlendArea();
+		}
 		m_pMapAccessor->RenderEffect();
 	}
 
