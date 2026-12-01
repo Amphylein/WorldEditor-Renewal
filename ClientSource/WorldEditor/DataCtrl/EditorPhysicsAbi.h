@@ -19,6 +19,14 @@ struct PhysicsGroundProbe {
     std::uint32_t floorBody,contactBody,flags;
 };
 static_assert(sizeof(PhysicsGroundProbe)==36);
+// Optional live instance update; values are map-local cm + quaternion XYZW.
+struct PhysicsInstanceEdit {
+    std::uint32_t crc,cell,remove;
+    float before[7],after[7];
+};
+static_assert(sizeof(PhysicsInstanceEdit)==68);
+using BridgeLiveReadyFn=int(*)(void*);
+using BridgeLiveEditFn=int(*)(void*,const PhysicsInstanceEdit*,std::uint32_t,char*,std::uint32_t);
 using BridgeGroundProbeFn=int(*)(void*,PhysicsGroundProbe*);
 using BridgePlayStartFn=int(*)(void*,const float*,const float*,PhysicsPlayState*);
 using BridgePlayStepFn=int(*)(void*,float,float,float,PhysicsPlayState*);
