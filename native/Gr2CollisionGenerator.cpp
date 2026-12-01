@@ -89,7 +89,28 @@ void selfTest(){
 int wmain(int argc,wchar_t** argv){
  try{
     selfTest();
-    if(argc==2&&std::wstring(argv[1])==L"--self-test"){std::cout<<"Geometry self-test passed\n";return 0;}
+    if(argc==2&&std::wstring(argv[1])==L"--self-test"){
+      // Actual Jolt ray tests for separate stair treads, a roof, and a riser.
+      M2Physics::PhysicsWorld world;
+      M2Physics::PhysicsConfig config;std::string error;
+      if(!world.Initialize(config,&error))throw std::runtime_error(error);
+      std::vector<M2Physics::Triangle> surfaces{
+        {{0,0,10},{20,0,10},{20,20,10}},{{0,0,10},{20,20,10},{0,20,10}},
+        {{20,0,30},{40,0,30},{40,20,30}},{{20,0,30},{40,20,30},{20,20,30}},
+        {{0,0,200},{40,0,200},{40,20,200}},{{0,0,200},{40,20,200},{0,20,200}}};
+      if(!world.AddStaticTriangleMesh(surfaces,M2Physics::CollisionRole::GroundAndBlocker).IsValid())
+        throw std::runtime_error("Synthetic treads/roof creation failed");
+      auto checkFloor=[&](float x,float origin,float expected){
+        const auto hit=world.RayCast({x,10,origin},{0,0,-300},M2Physics::QueryMask::Ground);
+        if(!hit.hit||std::abs(hit.position.z-expected)>.1f||hit.normal.z<.99f)
+          throw std::runtime_error("Synthetic floor/roof height mismatch");
+      };
+      checkFloor(5,100,10);checkFloor(25,100,30);checkFloor(25,250,200);
+      std::vector<M2Physics::Triangle> riser{{{20,0,10},{20,20,30},{20,20,10}},{{20,0,10},{20,0,30},{20,20,30}}};
+      if(!world.AddStaticTriangleMesh(riser,M2Physics::CollisionRole::Blocker).IsValid())
+        throw std::runtime_error("Synthetic stair riser creation failed");
+      std::cout<<"Geometry and Jolt floor tests passed\n";return 0;
+    }
     if(argc!=3)throw std::runtime_error("Usage: amphy-gr2-collision.exe input.gr2 output.amphycol");
     const std::filesystem::path output(argv[2]);
     if(std::filesystem::exists(output))throw std::runtime_error("Refusing to overwrite collision");
