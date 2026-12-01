@@ -81,6 +81,10 @@ public:
     }
     bool Ready() const noexcept { return m_handle!=nullptr; }
     bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
+    bool GroundProbe(PhysicsGroundProbe& result) const noexcept {
+        const auto fn=m_module?reinterpret_cast<BridgeGroundProbeFn>(GetProcAddress(m_module,"AmphyEditorBridgeGroundProbe")):nullptr;
+        return Ready()&&fn&&fn(m_handle,&result)==1;
+    }
     bool PlayStart(const float* origin,const float* delta,PhysicsPlayState& state) const noexcept
     { return PlayAvailable() && m_playStart(m_handle,origin,delta,&state)==1; }
     bool PlayStep(float vx,float vy,float dt,PhysicsPlayState& state) const noexcept
