@@ -3,6 +3,9 @@
 #include "M2Physics/PhysicsFacade.h"
 #include "M2Physics/GroundCharacterController.h"
 #include "MapInputs.h"
+#include "EditorPlayProfile.h"
+#include <cstdlib>
+#include <cstdio>
 #include <fstream>
 #include <algorithm>
 #include <cmath>
@@ -18,7 +21,13 @@ using namespace M2Physics;
 namespace A=M2Physics::AmphyCol;
 using namespace AmphyEditor;
 namespace {
+bool detailedStairsEnabled() noexcept {
+ char value[8]{};size_t required=0;
+ return getenv_s(&required,value,sizeof(value),"AMPHY_EDITOR_DETAILED_STAIRS")==0 &&
+        required==2 && value[0]=='1';
+}
 struct State {
+ CharacterProfile playProfile=EditorPlayProfile(detailedStairsEnabled());
  std::unique_ptr<RuntimePhysicsFacade> facade;
  std::unique_ptr<RuntimePhysicsFacade> labFacade;
  A::Scene scene;
@@ -156,13 +165,15 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,con
   const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();
   const Vec3 origin{start[0],start[1],start[2]},direction{delta[0],delta[1],delta[2]};
   if(!world||!finite(origin)||!finite(direction)||std::hypot(direction.x,direction.y,direction.z)>100000.0f)return 0;
-  const auto profile=PlayerCharacterProfile();
+  const auto& profile=s->playProfile;
   const auto hit=world->RayCast(origin,direction,QueryMask::Ground);
   if(!hit.hit||!finite(hit.position)||!finite(hit.normal)||
      hit.normal.z<std::cos(profile.maxSlopeDegrees*3.14159265358979323846f/180.0f))return 0;
   const Vec3 center{hit.position.x,hit.position.y,hit.position.z+profile.cylinderHalfHeightCm+profile.radiusCm+profile.skinWidthCm};
   if(world->CapsuleOverlaps(center,profile.cylinderHalfHeightCm,profile.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return 0;
   s->player={center,true,hit.normal};s->playing=true;
+  std::fprintf(stderr,"[INFO] Playtest profile: step up %.1f cm, step down %.1f cm, radius %.1f cm\n",
+               profile.maxStepUpCm,profile.maxStepDownCm,profile.radiusCm);
   playOutput(s->player,profile,0,*out);return 1;
  }catch(...){return 0;}
 }
@@ -173,7 +184,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
      !std::isfinite(vx)||!std::isfinite(vy)||!std::isfinite(dt)||
      dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f)return 0;
   const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();if(!world)return 0;
-  const auto profile=PlayerCharacterProfile();
+  const auto& profile=s->playProfile;
   GroundCharacterController controller(*world,profile);
   const auto result=controller.SimulateVelocity(s->player,{vx,vy,0},dt);
   if(!finite(result.state.positionCm)||!finite(result.state.groundNormal)){s->playing=false;return 0;}
@@ -279,7 +290,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeGroundProbe(void* handle,P
   if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id())return 0;
   const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();
   if(!world)return 0;
-  const auto p=PlayerCharacterProfile();
+  const auto& p=s->playProfile;
   const auto center=s->player.positionCm;
   const float slope=std::cos(p.maxSlopeDegrees*3.14159265358979323846f/180.0f);
   PhysicsGroundProbe result{};
