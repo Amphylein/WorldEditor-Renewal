@@ -108,6 +108,21 @@ void live(const fs::path& dll){
  const float insideWall[]={1400,1000,500};
  check(!b.PlayStart(insideWall,down,player),"Overlapping spawn accepted");
  check(b.PlayStart(spawn,down,player),"Restart after rejected spawn failed");
+ // Exercise the optional lab API and verify that it cannot affect map rays.
+ const float lab[]={1250,1150,40,120,120,80,3};
+ checkStatus(b.SetLab(lab,1,error),"Lab overlay failed",error);
+ hit(b,1250,1150,600,0); // normal ray must still use authored map
+ const float labSpawn[]={1250,1150,110};
+ check(b.PlayStart(labSpawn,shortDown,player),"Lab spawn failed");
+ check(std::abs(player.z-player.radius-player.halfHeight-player.skin-80)<0.3f,"Lab floor not active");
+ for(int i=0;i<120;++i)check(b.PlayStep(0,0,1.0f/60.0f,player),"Lab idle failed");
+ check(std::abs(player.z-player.radius-player.halfHeight-player.skin-80)<1.0f,"Lab floor drift");
+ const float invalidLab[]={1250,1150,40,-120,120,80,3};
+ check(!b.SetLab(invalidLab,1,error),"Invalid lab geometry accepted");
+ check(b.PlayStep(0,0,1.0f/60.0f,player),"Failed lab replacement damaged active world");
+ checkStatus(b.SetLab(nullptr,0,error),"Lab clear failed",error);
+ check(!b.PlayStart(labSpawn,shortDown,player),"Temporary floor survived lab clear");
+ check(b.PlayStart(spawn,down,player),"Normal playtest restart failed");
  const float h=std::sqrt(0.5f),q[]={0,0,h,h},p[]={1000,1000,100};
  checkStatus(b.Add(asset,1,p,q,error),"First Add failed",error);
  check(!b.PlayStep(200,0,1.0f/60.0f,player),"Play state survived world replacement");
