@@ -240,6 +240,11 @@ const edits=[
     "p": "WorldEditor/WorldEditorView.cpp",
     "old": "    FILE* f=nullptr;\n    if(_wfopen_s(&f,path,L\"a\")||!f)return;\n    std::fprintf(f,\"tick_ms=%llu phase=%s ms=%llu private_mb=%llu working_mb=%llu system_load_pct=%lu available_mb=%llu handles=%lu mem_ok=%d system_ok=%d\\n\",\n        static_cast<unsigned long long>(GetTickCount64()),phase,static_cast<unsigned long long>(elapsed),\n        static_cast<unsigned long long>(mem.PrivateUsage/(1024ull*1024)),\n        static_cast<unsigned long long>(mem.WorkingSetSize/(1024ull*1024)),\n        static_cast<unsigned long>(sys.dwMemoryLoad),static_cast<unsigned long long>(sys.ullAvailPhys/(1024ull*1024)),\n        static_cast<unsigned long>(handles),int(ok),int(sysOk));\n    std::fclose(f);",
     "neu": "    AmphyEditorDiag::Log(\"PERF\",\"tick_ms=%llu phase=%s ms=%llu private_mb=%llu working_mb=%llu system_load_pct=%lu available_mb=%llu handles=%lu mem_ok=%d system_ok=%d\",\n        static_cast<unsigned long long>(GetTickCount64()),phase,static_cast<unsigned long long>(elapsed),\n        static_cast<unsigned long long>(mem.PrivateUsage/(1024ull*1024)),\n        static_cast<unsigned long long>(mem.WorkingSetSize/(1024ull*1024)),\n        static_cast<unsigned long>(sys.dwMemoryLoad),static_cast<unsigned long long>(sys.ullAvailPhys/(1024ull*1024)),\n        static_cast<unsigned long>(handles),int(ok),int(sysOk));"
+  },
+  {
+    "p": "WorldEditor/WorldEditorView.cpp",
+    "old": "m_Screen.End();",
+    "neu": "AmphyEditorDiag::Phase(\"frame present\");\n    m_Screen.End();\n    AmphyEditorDiag::Phase(\"frame complete\");"
   }
 ];
 const apply=function apply(s,e){
