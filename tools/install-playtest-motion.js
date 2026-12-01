@@ -8,7 +8,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.h",
     "old": "        ULONGLONG m_playTick=0;",
-    "neu": "        double m_playTick=0.0;\n        AmphyEditor::PhysicsPlayState m_playPrevious{},m_playDisplay{};\n        const char* m_playPauseReason=\"\";"
+    "neu": "        double m_playTick=0.0,m_playLastBlockedLog=0.0;\n        AmphyEditor::PhysicsPlayState m_playPrevious{},m_playDisplay{};\n        const char* m_playPauseReason=\"\";"
   },
   {
     "p": "WorldEditor/Scene/SceneMap.h",
@@ -23,7 +23,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "    m_playActive=true;m_playTick=GetTickCount64();m_playAccumulator=0;",
-    "neu": "    m_playActive=true;m_playTick=PlaytestNowSeconds();m_playAccumulator=0;\n    m_playPrevious=m_playDisplay=m_playState;m_playPauseReason=\"\";"
+    "neu": "    m_playActive=true;m_playTick=PlaytestNowSeconds();m_playAccumulator=0;\n    m_playPrevious=m_playDisplay=m_playState;m_playPauseReason=\"\";m_playLastBlockedLog=0.0;"
   },
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
@@ -48,7 +48,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "    UpdatePlaytestVisual();\n    FollowPlaytestCamera();\n}\nvoid CSceneMap::SetPlaytestSpeed",
-    "neu": "    // Interpolate completed physics ticks, never extrapolate through walls.\n    const float alpha=(std::max)(0.0f,(std::min)(1.0f,m_playAccumulator/step));\n    m_playDisplay=m_playState;\n    m_playDisplay.x=m_playPrevious.x+(m_playState.x-m_playPrevious.x)*alpha;\n    m_playDisplay.y=m_playPrevious.y+(m_playState.y-m_playPrevious.y)*alpha;\n    m_playDisplay.z=m_playPrevious.z+(m_playState.z-m_playPrevious.z)*alpha;\n    UpdatePlaytestVisual();\n    FollowPlaytestCamera();\n}\nvoid CSceneMap::SetPlaytestSpeed"
+    "neu": "    if(stepped&&len>0.0f&&now-m_playLastBlockedLog>=0.75&&\n       ((m_playState.flags&(AmphyEditor::PlayBlocked|AmphyEditor::PlayDropRejected))||\n        std::hypot(m_playState.x-oldX,m_playState.y-oldY)<0.05f)){\n        m_playLastBlockedLog=now;\n        TraceError(\"Playtest motion: pos=(%.2f,%.2f,%.2f) velocity=(%.2f,%.2f) applied=(%.2f,%.2f) flags=%u\",\n            m_playState.x,m_playState.y,m_playState.z,vx,vy,m_playState.x-oldX,m_playState.y-oldY,\n            static_cast<unsigned>(m_playState.flags));\n    }\n    // Interpolate completed physics ticks, never extrapolate through walls.\n    const float alpha=(std::max)(0.0f,(std::min)(1.0f,m_playAccumulator/step));\n    m_playDisplay=m_playState;\n    m_playDisplay.x=m_playPrevious.x+(m_playState.x-m_playPrevious.x)*alpha;\n    m_playDisplay.y=m_playPrevious.y+(m_playState.y-m_playPrevious.y)*alpha;\n    m_playDisplay.z=m_playPrevious.z+(m_playState.z-m_playPrevious.z)*alpha;\n    UpdatePlaytestVisual();\n    FollowPlaytestCamera();\n}\nvoid CSceneMap::SetPlaytestSpeed"
   },
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
