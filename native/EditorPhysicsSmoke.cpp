@@ -117,6 +117,10 @@ void live(const fs::path& dll){
  check(std::abs(player.z-player.radius-player.halfHeight-player.skin-80)<0.3f,"Lab floor not active");
  for(int i=0;i<120;++i)check(b.PlayStep(0,0,1.0f/60.0f,player),"Lab idle failed");
  check(std::abs(player.z-player.radius-player.halfHeight-player.skin-80)<1.0f,"Lab floor drift");
+ PhysicsGroundProbe probe{};
+ check(b.GroundProbe(probe)&&(probe.flags&3u)==3u&&!(probe.flags&4u),"Lab ground probe unavailable");
+ check(std::abs(probe.floorZ-80)<0.3f&&std::abs(probe.feetZ-probe.floorZ)<1.0f,"Lab diagnostic floor mismatch");
+ check(probe.floorNormalZ>0.99f&&std::abs(probe.contactZ-80)<1.0f,"Lab support contact mismatch");
  const float invalidLab[]={1250,1150,40,-120,120,80,3};
  check(!b.SetLab(invalidLab,1,error),"Invalid lab geometry accepted");
  check(b.PlayStep(0,0,1.0f/60.0f,player),"Failed lab replacement damaged active world");
