@@ -29,7 +29,7 @@ const edits=[
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
     "old": "void CSceneMap::ModernObjectUp(bool select){\n    if(!m_pMapManagerAccessor",
-    "neu": "void CSceneMap::ModernObjectUp(bool select){\n    if(AmphyGizmo::Finish(*this,m_pMapManagerAccessor,select))return;\n    if(!m_pMapManagerAccessor"
+    "neu": "void CSceneMap::ModernObjectUp(bool select){\n    if(AmphyGizmo::Active(*this)){\n        D3DXMATRIX vp;CRect client;\n        if(select&&(!ModernProjection(vp,client)||!AmphyGizmo::CameraMatches(*this,vp,client)))select=false;\n        if(AmphyGizmo::Finish(*this,m_pMapManagerAccessor,select))return;\n    }\n    if(!m_pMapManagerAccessor"
   },
   {
     "p": "WorldEditor/Scene/SceneMap.cpp",
