@@ -9,7 +9,7 @@ const edits=[
   {
     "p": "WorldEditor/DataCtrl/EditorPhysicsAbi.h",
     "old": "using BridgeGroundProbeFn=",
-    "neu": "// Optional live instance update; values are map-local cm + quaternion XYZW.\nstruct PhysicsInstanceEdit {\n    std::uint32_t crc,cell,remove;\n    float before[7],after[7];\n};\nstatic_assert(sizeof(PhysicsInstanceEdit)==68);\nusing BridgeLiveReadyFn=int(*)(void*);\nusing BridgeLiveEditFn=int(*)(void*,const PhysicsInstanceEdit*,std::uint32_t,char*,std::uint32_t);\nusing BridgeGroundProbeFn="
+    "neu": "// Optional live instance update; values are map-local cm + quaternion XYZW.\nstruct PhysicsInstanceEdit {\n    std::uint32_t crc,cell,remove;\n    float before[7],after[7];\n};\nstatic_assert(sizeof(PhysicsInstanceEdit)==68);\nusing BridgeAddTrackedFn=int(*)(void*,const wchar_t*,std::uint32_t,const float*,const float*,std::uint32_t,char*,std::uint32_t);\nusing BridgeLiveReadyFn=int(*)(void*);\nusing BridgeLiveEditFn=int(*)(void*,const PhysicsInstanceEdit*,std::uint32_t,char*,std::uint32_t);\nusing BridgeGroundProbeFn="
   },
   {
     "p": "WorldEditor/DataCtrl/EditorPhysicsBridge.h",
@@ -80,6 +80,21 @@ const edits=[
     "p": "WorldEditor/ModernUI/ModernUI.cpp",
     "old": "            ImGui::TextWrapped(\"One undo step per Apply. Save and prepare Jolt scene again after changing placed objects.\");",
     "neu": "            ImGui::TextWrapped(\"One undo step per Apply. Indexed static collisions update live when ready. Unsupported edits require reprepare.\");"
+  },
+  {
+    "p": "WorldEditor/DataCtrl/EditorPhysicsBridge.h",
+    "old": "    bool Add(const std::filesystem::path& asset,std::uint32_t cell,\n             const float* p,const float* q,std::string& error) const",
+    "neu": "    bool Add(const std::filesystem::path& asset,std::uint32_t cell,\n             const float* p,const float* q,std::string& error,std::uint32_t crc=0) const"
+  },
+  {
+    "p": "WorldEditor/DataCtrl/EditorPhysicsBridge.h",
+    "old": "        if (m_add(m_handle,asset.c_str(),cell,p,q,diagnostic,sizeof(diagnostic))!=1)",
+    "neu": "        const auto tracked=m_module?reinterpret_cast<BridgeAddTrackedFn>(GetProcAddress(m_module,\"AmphyEditorBridgeAddTracked\")):nullptr;\n        const int result=tracked&&crc?tracked(m_handle,asset.c_str(),cell,p,q,crc,diagnostic,sizeof(diagnostic)):\n            m_add(m_handle,asset.c_str(),cell,p,q,diagnostic,sizeof(diagnostic));\n        if (result!=1)"
+  },
+  {
+    "p": "WorldEditor/Scene/SceneMap.cpp",
+    "old": "        if (!m_physicsBridge.Add(collision,cell,p,q,error))",
+    "neu": "        if (!m_physicsBridge.Add(collision,cell,p,q,error,crc))"
   }
 ];
 const apply=function apply(s,e){
