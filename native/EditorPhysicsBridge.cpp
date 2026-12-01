@@ -41,6 +41,7 @@ struct State {
  std::thread::id owner=std::this_thread::get_id();
  CharacterState player{};
  bool playing=false;
+ std::uint32_t nextPlacedId=0;
 };
 void message(char* out,std::uint32_t size,const char* text) noexcept {
  if(!out||!size)return;
@@ -317,23 +318,29 @@ int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
    throw std::runtime_error("Expected a single reusable asset with identity instance");
   const std::string key=A::HashHex(info.sceneHash);
   if(state->labFacade)throw std::runtime_error("Stop collision lab before editing map");
+#ifndef AMPHY_EDITOR_LIVE_INSTANCES
   auto candidate=state->scene;
+#endif
   auto cache=state->addedAssets;
+  A::Asset pendingAsset;
+  bool newAsset=false;
   std::uint32_t assetId;
   if(const auto found=cache.find(key);found!=cache.end())assetId=found->second;
   else{
-   auto asset=std::move(source.assets[0]);asset.id=nextId(candidate.assets);asset.name="editor-added-"+std::to_string(asset.id);
+   auto asset=std::move(source.assets[0]);asset.id=nextId(state->scene.assets);asset.name="editor-added-"+std::to_string(asset.id);
    if(asset.shapes.empty())throw std::runtime_error("Empty collision asset");
    for(auto& shape:asset.shapes){
     if(shape.flags<1||shape.flags>3)throw std::runtime_error("Unsupported collision role");
     // This UI path is explicitly for sidecars in the same basis as the GR2 renderer.
     flipY(shape);
    }
-   assetId=asset.id;candidate.assets.push_back(std::move(asset));cache.emplace(key,assetId);
+   assetId=asset.id;pendingAsset=std::move(asset);newAsset=true;cache.emplace(key,assetId);
   }
-  A::Instance instance;instance.id=nextId(candidate.instances);instance.assetId=assetId;instance.cellId=cell;
+  A::Instance instance;
+  instance.id=state->nextPlacedId?state->nextPlacedId:nextId(state->scene.instances);
+  if(instance.id==std::numeric_limits<std::uint32_t>::max())throw std::runtime_error("Instance ID exhausted");
+  instance.assetId=assetId;instance.cellId=cell;
   instance.transform={position,{q[0],q[1],q[2],q[3]}};
-  candidate.instances.push_back(instance);
   // Preserve the session index for known CRCs. An old caller which does
   // not supply a CRC must disable matching, otherwise a newly placed
   // coincident object could be mistaken for an older indexed object.
@@ -342,16 +349,29 @@ int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
    if(!crc||LiveCell(p[0],p[1],nextIndex.width,nextIndex.height)!=cell)nextIndex={};
    else nextIndex.rows.push_back({instance.id,crc,instance.assetId,cell});
   }
-  // Prepare a complete replacement world before swapping. Old world remains
-  // intact on any failure. Deliberately bounded by shared codec limits.
+#ifdef AMPHY_EDITOR_LIVE_INSTANCES
+  // Only metadata and the new asset are staged; no copies of the old
+  // collision meshes and no full world activation.
+  state->scene.instances.reserve(state->scene.instances.size()+1);
+  if(newAsset)state->scene.assets.reserve(state->scene.assets.size()+1);
+  if(!state->facade->AddEditorStaticInstance(instance,newAsset?&pendingAsset:nullptr,1,&error))
+   throw std::runtime_error(error);
+  if(newAsset)state->scene.assets.push_back(std::move(pendingAsset));
+  state->scene.instances.push_back(instance);
+#else
+  if(newAsset)candidate.assets.push_back(std::move(pendingAsset));
+  candidate.instances.push_back(instance);
+  // Compatibility build: keep the original complete replacement path.
   std::vector<std::byte> bytes;
   if(!A::Write(candidate,bytes,&error,limits))throw std::runtime_error(error);
   A::Scene checked;A::FileInfo checkedFile;
   if(!A::Read(bytes,checked,&checkedFile,&error,limits))throw std::runtime_error(error);
   auto replacement=activate(checked,checkedFile);
-  state->playing=false;
   state->facade.swap(replacement);
-  state->scene=std::move(checked);state->addedAssets=std::move(cache);
+  state->scene=std::move(checked);
+#endif
+  state->playing=false;state->nextPlacedId=instance.id+1;
+  state->addedAssets.swap(cache);
   state->liveIndex=std::move(nextIndex);
   message(diagnostic,diagnosticSize,"");return 1;
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
