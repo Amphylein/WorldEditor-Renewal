@@ -230,6 +230,16 @@ const edits=[
     "p": "WorldEditor/ModernUI/AssetPreview.h",
     "old": "namespace AmphyUI::AssetPreview {",
     "neu": "#include <utility>\nnamespace AmphyEditorDiagUI {\n#define AMPHY_DIAG_WIDGET(name) template<class... A> inline bool name(const char* label,A&&... args){ \\\n    const bool activated=(ImGui::name)(label,std::forward<A>(args)...); \\\n    if(activated){AmphyEditorDiag::Phase(\"ImGui \" #name);AmphyEditorDiag::Log(\"IMGUI\",#name \" label=%s\",label?label:\"(null)\");} \\\n    return activated; }\nAMPHY_DIAG_WIDGET(Button)\nAMPHY_DIAG_WIDGET(MenuItem)\nAMPHY_DIAG_WIDGET(Selectable)\nAMPHY_DIAG_WIDGET(Checkbox)\n#undef AMPHY_DIAG_WIDGET\n}\nnamespace AmphyUI::AssetPreview {"
+  },
+  {
+    "p": "WorldEditor/WorldEditorView.cpp",
+    "old": "    wchar_t path[MAX_PATH]{};\n    const DWORD n=GetTempPathW(MAX_PATH,path);\n    if(!n||n>=MAX_PATH)return;\n    if(_snwprintf_s(path+n,MAX_PATH-n,_TRUNCATE,L\"AmphyWorldEditor-perf-%lu.log\",GetCurrentProcessId())<0)return;\n",
+    "neu": "    if(!AmphyEditorDiag::Enabled())return;\n"
+  },
+  {
+    "p": "WorldEditor/WorldEditorView.cpp",
+    "old": "    FILE* f=nullptr;\n    if(_wfopen_s(&f,path,L\"a\")||!f)return;\n    std::fprintf(f,\"tick_ms=%llu phase=%s ms=%llu private_mb=%llu working_mb=%llu system_load_pct=%lu available_mb=%llu handles=%lu mem_ok=%d system_ok=%d\\n\",\n        static_cast<unsigned long long>(GetTickCount64()),phase,static_cast<unsigned long long>(elapsed),\n        static_cast<unsigned long long>(mem.PrivateUsage/(1024ull*1024)),\n        static_cast<unsigned long long>(mem.WorkingSetSize/(1024ull*1024)),\n        static_cast<unsigned long>(sys.dwMemoryLoad),static_cast<unsigned long long>(sys.ullAvailPhys/(1024ull*1024)),\n        static_cast<unsigned long>(handles),int(ok),int(sysOk));\n    std::fclose(f);",
+    "neu": "    AmphyEditorDiag::Log(\"PERF\",\"tick_ms=%llu phase=%s ms=%llu private_mb=%llu working_mb=%llu system_load_pct=%lu available_mb=%llu handles=%lu mem_ok=%d system_ok=%d\",\n        static_cast<unsigned long long>(GetTickCount64()),phase,static_cast<unsigned long long>(elapsed),\n        static_cast<unsigned long long>(mem.PrivateUsage/(1024ull*1024)),\n        static_cast<unsigned long long>(mem.WorkingSetSize/(1024ull*1024)),\n        static_cast<unsigned long>(sys.dwMemoryLoad),static_cast<unsigned long long>(sys.ullAvailPhys/(1024ull*1024)),\n        static_cast<unsigned long>(handles),int(ok),int(sysOk));"
   }
 ];
 const apply=function apply(s,e){
