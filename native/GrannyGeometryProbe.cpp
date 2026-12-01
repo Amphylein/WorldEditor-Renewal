@@ -13,6 +13,14 @@
 #include <vector>
 
 namespace {
+// The client's two-UV vertex type is defined in EterGrnLib/Mesh.cpp,
+ // not in the standalone Granny SDK. Only positions are needed here.
+struct ProbePositionVertex { float Position[3]; };
+static_assert(sizeof(ProbePositionVertex)==3*sizeof(float));
+granny_data_type_definition ProbePositionType[] = {
+    {GrannyReal32Member, GrannyVertexPositionName, nullptr, 3},
+    {GrannyEndMember}
+};
 struct V { double x,y,z; };
 struct Hit { double z,nz; int model,mesh,tri; std::string name; };
 V sub(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
@@ -102,9 +110,9 @@ int wmain(int argc,wchar_t** argv){
         ++rigidCount;
         std::cout<<"MESH "<<mi<<"/"<<k<<" "<<name<<" bone="<<indices[0]<<" vertices="<<nv<<" triangles="<<ni/3<<" matrix=";
         for(int j=0;j<16;++j)std::cout<<" "<<matrix[j];std::cout<<"\n";
-        std::vector<granny_pnt3322_vertex> vertices(static_cast<std::size_t>(nv));
+        std::vector<ProbePositionVertex> vertices(static_cast<std::size_t>(nv));
         std::vector<std::uint32_t> idx(static_cast<std::size_t>(ni));
-        GrannyCopyMeshVertices(mesh,GrannyPNT3322VertexType,vertices.data());
+        GrannyCopyMeshVertices(mesh,ProbePositionType,vertices.data());
         GrannyCopyMeshIndices(mesh,sizeof(std::uint32_t),idx.data());
         auto raw=[&](std::uint32_t j){
           if(j>=vertices.size())throw std::runtime_error("Invalid triangle index");
