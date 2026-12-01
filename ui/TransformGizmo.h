@@ -7,7 +7,7 @@
 namespace AmphyGizmo {
 using namespace AmphyGizmoMath;
 struct Layout {
- CPoint center{},tips[3]{};
+ CPoint center{0,0},tips[3]{CPoint(0,0),CPoint(0,0),CPoint(0,0)};
  bool visible[3]{};
  D3DXVECTOR3 pivot{},ends[3]{};
  D3DXMATRIX vp{},inverse{};
