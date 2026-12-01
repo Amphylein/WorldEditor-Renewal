@@ -265,9 +265,12 @@ for(const e of edits){
 for(const [file,e] of changes)if(/[\\/]ModernUI[\\/](ModernUI\.cpp|AssetPreview\.h)$/.test(file))e.source=wrap(e.source);
 const header=path.join(base,'EterBase','EditorDiagnostics.h');
 const desired=fs.readFileSync(path.join(__dirname,'..','diagnostics','EditorDiagnostics.h'));
-if(fs.existsSync(header)&&!fs.readFileSync(header).equals(desired))throw Error('Existing diagnostic header differs; preserve it and inspect before replacing');
+const existingHeader=fs.existsSync(header)?fs.readFileSync(header):null;
+const upgradeHeader=existingHeader&&!existingHeader.equals(desired);
+if(upgradeHeader&&!Buffer.from(existingHeader.toString('latin1').replace('_CRT_RP_INSTALL','_CRT_RPTHOOK_INSTALL'),'latin1').equals(desired))
+ throw Error('Existing diagnostic header differs; preserve it and inspect before replacing');
 const modified=[...changes].filter(([p,e])=>!e.original.equals(Buffer.from(e.source,'latin1')));
-if(!modified.length&&fs.existsSync(header)){console.log('[OK] Editor diagnostics already installed');process.exit(0);}
+if(!modified.length&&fs.existsSync(header)&&!upgradeHeader){console.log('[OK] Editor diagnostics already installed');process.exit(0);}
 const backup=fs.mkdtempSync(path.join(root,'amphy-editor-diagnostics-backup-'));
 const manifest=[];
 for(const [file,e] of modified){
@@ -276,8 +279,9 @@ for(const [file,e] of modified){
 }
 const createHeader=!fs.existsSync(header);
 if(createHeader)manifest.push({path:header,created:true});
+if(upgradeHeader){const dest=path.join(backup,'diagnostics-header.bak');fs.writeFileSync(dest,existingHeader);manifest.push({path:header,backup:dest});}
 fs.writeFileSync(path.join(backup,'restore.json'),JSON.stringify(manifest,null,2));
-try{if(createHeader)fs.writeFileSync(header,desired,{flag:'wx'});for(const [file,e] of modified)fs.writeFileSync(file,Buffer.from(e.source,'latin1'));}
-catch(err){for(const [file,e] of modified)fs.writeFileSync(file,e.original);if(createHeader&&fs.existsSync(header))fs.unlinkSync(header);throw err;}
+try{if(createHeader)fs.writeFileSync(header,desired,{flag:'wx'});else if(upgradeHeader)fs.writeFileSync(header,desired);for(const [file,e] of modified)fs.writeFileSync(file,Buffer.from(e.source,'latin1'));}
+catch(err){for(const [file,e] of modified)fs.writeFileSync(file,e.original);if(createHeader&&fs.existsSync(header))fs.unlinkSync(header);if(upgradeHeader)fs.writeFileSync(header,existingHeader);throw err;}
 console.log('[OK] Editor diagnostics installed; backup '+backup);
 console.log('Rebuild WorldEditor only; no native physics DLL or asset changes.');
