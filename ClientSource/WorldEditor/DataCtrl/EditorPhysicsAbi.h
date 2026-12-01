@@ -32,6 +32,11 @@ using BridgeLiveEditFn=int(*)(void*,const PhysicsInstanceEdit*,std::uint32_t,cha
 using BridgeGroundProbeFn=int(*)(void*,PhysicsGroundProbe*);
 using BridgePlayStartFn=int(*)(void*,const float*,const float*,PhysicsPlayState*);
 using BridgePlayStepFn=int(*)(void*,float,float,float,PhysicsPlayState*);
+ // Additive editor-only navigation API. Existing ABI-3 layout is unchanged.
+enum PlayNavigationMode : std::uint32_t { PlayWalk=0, PlayFly=1, PlayNoClip=2 };
+constexpr float PlayNavigationMaxSpeed=10000.0f;
+using BridgePlayModeFn=int(*)(void*,std::uint32_t,PhysicsPlayState*);
+using BridgePlayStepExFn=int(*)(void*,float,float,float,float,PhysicsPlayState*);
 using BridgeVersionFn=std::uint32_t(*)();
 using BridgeOpenFn=void*(*)(const wchar_t*,const char*,char*,std::uint32_t);
 using BridgeOpenVerifiedFn=void*(*)(const wchar_t*,const wchar_t*,char*,std::uint32_t);
