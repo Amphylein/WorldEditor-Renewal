@@ -22,6 +22,8 @@ int main(){
  assert(!read(head+"1\n3 123 3 3\n"));
  assert(!read(head+"1\n3 123 3 1\nextra"));
  assert(!read(head+"100001\n"));
+ assert(!read(head+"1\n3 -1 3 1\n"));
+ assert(!read(head+"1\n3 4294967296 3 1\n"));
  assert(!read("AMPHYINSTANCES 1 "+scene+" "+std::string(64,'c')+" 2 1 0\n"));
  assert(index.rows.size()==3);
  const float pose[]={500,1000,-12345,0,0,0,1};
