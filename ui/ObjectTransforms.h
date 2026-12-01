@@ -52,20 +52,21 @@ struct Request {
 };
 inline Request pending;
 inline LPARAM sequence=0;
+inline const char* status="Ready";
 inline bool Post(HWND host,UINT message,Request request){
     if(!host||!request.map)return false;
     pending=std::move(request);
     if(sequence==0x7fffffff)sequence=0;
     ++sequence;
     if(!::PostMessageW(host,message,Command,sequence)){
-        pending={};return false;
+        pending={};status="Could not queue transform";return false;
     }
-    return true;
+    status="Transform queued";return true;
 }
 inline void Execute(LPARAM token,CMapManagerAccessor* map,CSceneMap* scene,bool allowed){
     if(token!=sequence||!pending.map)return;
     Request r=std::move(pending);pending={};
-    auto reject=[](const char* reason){AmphyEditorDiag::Log("TRANSFORM","Rejected: %s",reason);};
+    auto reject=[](const char* reason){status=reason;AmphyEditorDiag::Log("TRANSFORM","Rejected: %s",reason);};
     if(!allowed||!map||!scene||map!=r.map||!map->IsMapReady()||scene->PlaytestActive()||
         scene->PlaytestPreparing()||map->GetCollisionOverlayGeneration()!=r.generation){
         reject("stale map or playtest");return;
@@ -78,7 +79,7 @@ inline void Execute(LPARAM token,CMapManagerAccessor* map,CSceneMap* scene,bool 
     if(r.selected){
         Selection actual;
         if(!Capture(*map,actual)||actual.empty()||actual!=r.selection){reject("selection changed");return;}
-        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0)return;
+        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status="No changes";return;}
         AmphyEditorDiag::Log("TRANSFORM","Selected count=%zu dz=%.2f yaw=%.1f pitch=%.1f roll=%.1f",
             actual.size(),r.height,r.yaw,r.pitch,r.roll);
         map->BackupObject();
@@ -94,6 +95,7 @@ inline void Execute(LPARAM token,CMapManagerAccessor* map,CSceneMap* scene,bool 
             static_cast<unsigned long>(r.crc),r.height,r.yaw,r.pitch,r.roll,int(r.grid),r.gridCm,int(r.random));
         scene->ModernSetPlacementTransform(r.height,Degrees(r.yaw),Degrees(r.pitch),Degrees(r.roll),r.grid,r.gridCm,r.random,r.ambienceCm);
     }
+    status="Transform applied";
     AmphyEditorDiag::Log("TRANSFORM","END");
 }
 }
