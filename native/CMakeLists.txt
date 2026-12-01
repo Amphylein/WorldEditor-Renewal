@@ -181,3 +181,12 @@ if(AMPHY_EDITOR_ADAPTIVE_STAIRS)
  endif()
  add_test(NAME EditorAdaptiveStairs COMMAND AmphyEditorAdaptiveStairTest)
 endif()
+
+# Editor navigation uses the same helpers as the DLL, with real Jolt geometry.
+add_executable(AmphyEditorPlayNavigationTest EditorPlayNavigationTest.cpp)
+target_link_libraries(AmphyEditorPlayNavigationTest PRIVATE M2PhysicsLib)
+target_compile_features(AmphyEditorPlayNavigationTest PRIVATE cxx_std_20)
+if(MSVC)
+ set_property(TARGET AmphyEditorPlayNavigationTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+add_test(NAME EditorPlayNavigation COMMAND AmphyEditorPlayNavigationTest)
