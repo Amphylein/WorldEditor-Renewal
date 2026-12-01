@@ -21,7 +21,7 @@ const edits=[
   {
     "path": "MainFrm.cpp",
     "old": "        case Properties:\n        case ChooseAsset:{\n            if(!scene||scene->PlaytestPreparing())break;",
-    "new": "        case Properties:\n        case ChooseAsset:{\n            if(!scene||scene->PlaytestPreparing())break;\n            if(command==ChooseAsset){\n                if(value<=0||static_cast<unsigned long long>(value)>0xffffffffull)break;\n                CProperty* property=nullptr;\n                if(!CPropertyManager::Instance().Get(static_cast<DWORD>(value),&property)||!property){\n                    SetMapFileStatus(\"Property is no longer registered. Refresh asset catalogue.\");return;\n                }\n            }"
+    "new": "        case Properties:\n        case ChooseAsset:{\n            if(!scene||scene->PlaytestPreparing())break;\n            if(command==ChooseAsset&&value!=0){\n                if(value<0||static_cast<unsigned long long>(value)>0xffffffffull)break;\n                CProperty* property=nullptr;\n                if(!CPropertyManager::Instance().Get(static_cast<DWORD>(value),&property)||!property){\n                    SetMapFileStatus(\"Property is no longer registered. Refresh asset catalogue.\");return;\n                }\n            }"
   },
   {
     "path": "ModernUI/ModernUI.cpp",

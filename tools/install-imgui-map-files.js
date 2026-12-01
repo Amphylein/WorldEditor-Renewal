@@ -49,12 +49,29 @@ const edits=[
   }
 ];
 function regexFor(s){return new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/\r?\n/g,"\\r?\\n"),"g");}
+// install-editor-diagnostics wraps four widgets in the existing ModernUI.cpp.
+// Accept exactly the original or that known transformed anchor, never a fuzzy match.
+// A wrapped old anchor gets a wrapped replacement; mixed files are supported
+// because earlier incremental stages may already have inserted unwrapped widgets.
+function diagWidgets(s){return s.replace(/\bImGui::(Button|MenuItem|Selectable|Checkbox)\(/g,'AmphyEditorDiagUI::$1(');}
 function patchText(source,edit){
- const before=[...source.matchAll(regexFor(edit.old))],after=[...source.matchAll(regexFor(edit.new))];
- if(after.length===1&&(before.length===0||(before.length===1&&before[0].index>=after[0].index&&before[0].index+before[0][0].length<=after[0].index+after[0][0].length)))return source;
- if(before.length!==1||after.length!==0)throw Error("Missing/ambiguous W9 file anchor in "+edit.path+": "+edit.old.slice(0,100));
- const m=before[0], eol=m[0].includes("\r\n")||(!m[0].includes("\n")&&source.includes("\r\n"))?"\r\n":"\n";
- return source.slice(0,m.index)+edit.new.replace(/\r?\n/g,eol)+source.slice(m.index+m[0].length);
+ const variants=[{old:edit.old,new:edit.new}];
+ if(edit.path==='ModernUI/ModernUI.cpp'&&source.includes('AmphyEditorDiagUI::')){
+    variants.push({old:diagWidgets(edit.old),new:diagWidgets(edit.new)});
+ }
+ function matches(key){
+    const hits=new Map();
+    for(const variant of variants)for(const m of source.matchAll(regexFor(variant[key]))){
+        const id=m.index+':'+m[0].length;
+        if(!hits.has(id))hits.set(id,{m,replacement:variant.new});
+    }
+    return [...hits.values()];
+ }
+ const before=matches('old'),after=matches('new');
+ if(after.length===1&&(before.length===0||(before.length===1&&before[0].m.index>=after[0].m.index&&before[0].m.index+before[0].m[0].length<=after[0].m.index+after[0].m[0].length)))return source;
+ if(before.length!==1||after.length!==0)throw Error("Missing/ambiguous W9 file anchor in "+edit.path+": "+edit.old.slice(0,100)+" (old matches "+before.length+", new matches "+after.length+")");
+ const {m,replacement}=before[0], eol=m[0].includes("\r\n")||(!m[0].includes("\n")&&source.includes("\r\n"))?"\r\n":"\n";
+ return source.slice(0,m.index)+replacement.replace(/\r?\n/g,eol)+source.slice(m.index+m[0].length);
 }
 function patchFiles(sources){const result={...sources};for(const e of edits){if(typeof result[e.path]!=="string")throw Error("Missing input "+e.path);result[e.path]=patchText(result[e.path],e);}return result;}
 
