@@ -293,8 +293,9 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
  catch(...){message(diagnostic,diagnosticSize,"Unknown live edit error");return 0;}
 }
 
-extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wchar_t* path,std::uint32_t cell,
- const float* p,const float* q,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+namespace {
+int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
+ const float* p,const float* q,std::uint32_t crc,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
  try{
   auto* state=static_cast<State*>(handle);
   if(!state||!path||!*path||!p||!q||state->owner!=std::this_thread::get_id())throw std::runtime_error("Invalid placement request");
@@ -324,6 +325,14 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wch
   A::Instance instance;instance.id=nextId(candidate.instances);instance.assetId=assetId;instance.cellId=cell;
   instance.transform={position,{q[0],q[1],q[2],q[3]}};
   candidate.instances.push_back(instance);
+  // Preserve the session index for known CRCs. An old caller which does
+  // not supply a CRC must disable matching, otherwise a newly placed
+  // coincident object could be mistaken for an older indexed object.
+  auto nextIndex=state->liveIndex;
+  if(nextIndex.width){
+   if(!crc||LiveCell(p[0],p[1],nextIndex.width,nextIndex.height)!=cell)nextIndex={};
+   else nextIndex.rows.push_back({instance.id,crc,instance.assetId,cell});
+  }
   // Prepare a complete replacement world before swapping. Old world remains
   // intact on any failure. Deliberately bounded by shared codec limits.
   std::vector<std::byte> bytes;
@@ -334,9 +343,19 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wch
   state->playing=false;
   state->facade.swap(replacement);
   state->scene=std::move(checked);state->addedAssets=std::move(cache);
+  state->liveIndex=std::move(nextIndex);
   message(diagnostic,diagnosticSize,"");return 1;
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
  catch(...){message(diagnostic,diagnosticSize,"Unknown placement failure");return 0;}
+}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wchar_t* path,std::uint32_t cell,
+ const float* p,const float* q,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+ return addPlacedInstance(handle,path,cell,p,q,0,diagnostic,diagnosticSize);
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgeAddTracked(void* handle,const wchar_t* path,std::uint32_t cell,
+ const float* p,const float* q,std::uint32_t crc,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+ return addPlacedInstance(handle,path,cell,p,q,crc,diagnostic,diagnosticSize);
 }
 
 // Temporary collision test overlay. Only play queries use the replacement.
