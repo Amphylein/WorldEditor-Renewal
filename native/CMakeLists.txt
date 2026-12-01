@@ -74,3 +74,12 @@ if(MSVC)
  set_property(TARGET AmphyEditorGroundControllerTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 add_test(NAME EditorGroundController COMMAND AmphyEditorGroundControllerTest)
+
+# Verify the shared legacy collision converter independently from playtest.
+add_executable(AmphyEditorAmphyColTest "${M2PHYSICS_ROOT}/M2PhysicsLib/tests/AmphyColTests.cpp")
+target_link_libraries(AmphyEditorAmphyColTest PRIVATE M2PhysicsLib)
+target_compile_features(AmphyEditorAmphyColTest PRIVATE cxx_std_20)
+if(MSVC)
+ set_property(TARGET AmphyEditorAmphyColTest PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+add_test(NAME EditorAmphyCol COMMAND AmphyEditorAmphyColTest)
