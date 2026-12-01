@@ -2,6 +2,8 @@
 #pragma once
 #include "MapInputs.h"
 #include <array>
+#include <charconv>
+#include <utility>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -13,6 +15,12 @@ struct LiveInstanceIndex {
  unsigned width=0,height=0;
  std::vector<LiveInstanceRow> rows;
 };
+inline bool ReadLiveUnsigned(std::istream& in,std::uint32_t& value){
+ std::string token;
+ if(!(in>>token)||token.empty()||token.size()>10||token.find_first_not_of("0123456789")!=std::string::npos)return false;
+ const auto result=std::from_chars(token.data(),token.data()+token.size(),value);
+ return result.ec==std::errc{}&&result.ptr==token.data()+token.size();
+}
 inline bool ReadLiveInstanceIndex(std::istream& in,const MapInputs& inputs,const std::string& inputHash,LiveInstanceIndex& output){
  in.imbue(std::locale::classic());
  std::string magic,scene,source;unsigned version=0,width=0,height=0,count=0;
@@ -25,7 +33,7 @@ inline bool ReadLiveInstanceIndex(std::istream& in,const MapInputs& inputs,const
  const auto sectors=width*height;
  for(unsigned i=0;i<count;++i){
   LiveInstanceRow r;
-  if(!(in>>r.id>>r.crc>>r.asset>>r.cell)||r.id!=sectors+i+1||!r.crc||
+  if(!ReadLiveUnsigned(in,r.id)||!ReadLiveUnsigned(in,r.crc)||!ReadLiveUnsigned(in,r.asset)||!ReadLiveUnsigned(in,r.cell)||r.id!=sectors+i+1||!r.crc||
      r.asset<=sectors||r.asset>sectors+10000||!r.cell||r.cell>sectors)return false;
   const auto a=crcAssets.emplace(r.crc,r.asset),b=assetCrcs.emplace(r.asset,r.crc);
   if(a.first->second!=r.asset||b.first->second!=r.crc)return false;
@@ -46,6 +54,6 @@ inline bool SameLivePose(const float* a,const float* b){
 inline unsigned LiveCell(float x,float y,unsigned width,unsigned height){
  if(!std::isfinite(x)||!std::isfinite(y)||!width||!height||width>64||height>64||
     x<0||y<0||x>=width*25600.f||y>=height*25600.f)return 0;
- return static_cast<unsigned>(y/25600.f)*width+static_cast<unsigned>(x/25600.f)+1;
+ return (static_cast<unsigned>(y)/25600u)*width+static_cast<unsigned>(x)/25600u+1;
 }
 }
