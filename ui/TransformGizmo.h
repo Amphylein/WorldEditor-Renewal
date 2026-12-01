@@ -17,7 +17,15 @@ struct Layout {
  float radius=0;
  D3DXVECTOR3 pivot{},ends[3]{};
  D3DXMATRIX vp{},inverse{};
- CRect client{};
+ CRect client{0,0,0,0};
+ Layout(){
+  pivot=D3DXVECTOR3(0,0,0);
+  D3DXMatrixIdentity(&vp);D3DXMatrixIdentity(&inverse);
+  for(int a=0;a<3;++a){
+   ends[a]=normal[a]=u[a]=v[a]=D3DXVECTOR3(0,0,0);
+   for(int j=0;j<RingSamples;++j)ring[a][j]=CPoint(0,0);
+  }
+ }
 };
 struct Drag {
  CSceneMap* scene=nullptr;
@@ -162,6 +170,16 @@ inline bool Update(CSceneMap& scene,CPoint mouse){
    const double d=Snap(t-drag.start,drag.grid);
    if(std::isfinite(d)&&std::abs(d)<=100000.)drag.delta=d;
   }
+ }
+ return true;
+}
+inline bool CameraMatches(const CSceneMap& scene,const D3DXMATRIX& vp,const CRect& client){
+ if(!Active(scene))return true;
+ const auto& l=drag.layout;
+ if(client.Width()!=l.client.Width()||client.Height()!=l.client.Height())return false;
+ for(int row=0;row<4;++row)for(int col=0;col<4;++col){
+  const float a=vp.m[row][col],b=l.vp.m[row][col];
+  if(!std::isfinite(a)||std::abs(a-b)>1e-5f*(std::max)(1.f,std::abs(b)))return false;
  }
  return true;
 }
