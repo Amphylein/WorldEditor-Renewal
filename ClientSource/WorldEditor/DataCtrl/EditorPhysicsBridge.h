@@ -70,6 +70,15 @@ public:
         if (m_module) FreeLibrary(m_module);
         m_module=nullptr;
     }
+    bool SetLab(const float* boxes,std::uint32_t count,std::string& error) const
+    {
+        using SetLabFn=int(*)(void*,const float*,std::uint32_t,char*,std::uint32_t);
+        const auto fn=m_module?reinterpret_cast<SetLabFn>(GetProcAddress(m_module,"AmphyEditorBridgeSetLab")):nullptr;
+        if(!m_handle||!fn){error="Install the updated collision lab bridge DLL";return false;}
+        char diagnostic[1024]{};
+        if(fn(m_handle,boxes,count,diagnostic,sizeof(diagnostic))!=1){error=diagnostic;return false;}
+        return true;
+    }
     bool Ready() const noexcept { return m_handle!=nullptr; }
     bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
     bool PlayStart(const float* origin,const float* delta,PhysicsPlayState& state) const noexcept
