@@ -26,6 +26,7 @@ struct PhysicsInstanceEdit {
 };
 static_assert(sizeof(PhysicsInstanceEdit)==68);
 using BridgeAddTrackedFn=int(*)(void*,const wchar_t*,std::uint32_t,const float*,const float*,std::uint32_t,char*,std::uint32_t);
+using BridgeWorldReadyFn=int(*)(void*);
 using BridgeLiveReadyFn=int(*)(void*);
 using BridgeLiveEditFn=int(*)(void*,const PhysicsInstanceEdit*,std::uint32_t,char*,std::uint32_t);
 using BridgeGroundProbeFn=int(*)(void*,PhysicsGroundProbe*);
