@@ -153,7 +153,7 @@ inline bool Init(const char* build) noexcept {
  previousFilter=SetUnhandledExceptionFilter(Fatal);
  ULONG stackGuarantee=64u*1024u;SetThreadStackGuarantee(&stackGuarantee);
 #ifdef _DEBUG
- _CrtSetReportHook2(_CRT_RP_INSTALL,DebugReport);
+ _CrtSetReportHook2(_CRT_RPTHOOK_INSTALL,DebugReport);
 #endif
  wchar_t exePath[32768]{};GetModuleFileNameW(nullptr,exePath,static_cast<DWORD>(_countof(exePath)));
  Log("SESSION","BEGIN pid=%lu exe=%ls build=%s segmentLimit=%lu firstChance=%s",
