@@ -130,3 +130,9 @@ if(MSVC)
    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
  add_test(NAME EditorDiagnostics COMMAND AmphyEditorDiagnosticsTest)
 endif()
+
+# Pure gizmo math; no D3D, Granny or Jolt linkage.
+add_executable(AmphyTransformGizmoMathTest TransformGizmoMathTests.cpp)
+target_include_directories(AmphyTransformGizmoMathTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../ui")
+target_compile_features(AmphyTransformGizmoMathTest PRIVATE cxx_std_20)
+add_test(NAME EditorTransformGizmoMath COMMAND AmphyTransformGizmoMathTest)
