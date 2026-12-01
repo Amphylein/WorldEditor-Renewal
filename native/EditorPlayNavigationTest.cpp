@@ -47,6 +47,14 @@ int main(){
   check(Nav::ChangeMode(world,p,state,mode,PlayFly),"collision restore in clear space");
   check(Nav::ChangeMode(world,p,state,mode,PlayWalk),"safe landing");
   check(state.grounded&&std::abs(state.positionCm.z-h)<.3f,"landing floor wrong");
+  // A ground-only platform must also block downward free flight.
+  check(world.AddStaticBox({-1000,0,250},{200,200,10},{},CollisionRole::Ground).IsValid(),"ground-only platform");
+  state={{-1000,0,600},true,{0,0,1}};
+  check(Nav::ChangeMode(world,p,state,mode,PlayFly),"flight above platform");
+  for(int n=0;n<12;++n)step({0,0,-10000});
+  check(state.positionCm.z>=260+h-1.f&&state.positionCm.z<260+h+2.f,"flight passed ground-only platform");
+  check(Nav::ChangeMode(world,p,state,mode,PlayWalk),"land on ground-only platform");
+  check(state.grounded&&std::abs(state.positionCm.z-(260+h))<.3f,"ground-only landing");
   check(Nav::ChangeMode(world,p,state,mode,PlayNoClip),"noclip restart");
   const auto before=state.positionCm;
   check(!Nav::Step(world,p,state,mode,{10001,0,0},1.f/60.f,flags),"overspeed accepted");
