@@ -3,6 +3,11 @@
 #include "M2Physics/PhysicsFacade.h"
 #include "M2Physics/GroundCharacterController.h"
 #include "MapInputs.h"
+#include "LiveInstanceIndex.h"
+#include <sstream>
+#include <iterator>
+#include <span>
+#include <set>
 #include "EditorPlayProfile.h"
 #include <cstdlib>
 #include <cstdio>
@@ -31,6 +36,7 @@ struct State {
  std::unique_ptr<RuntimePhysicsFacade> facade;
  std::unique_ptr<RuntimePhysicsFacade> labFacade;
  A::Scene scene;
+ LiveInstanceIndex liveIndex;
  std::unordered_map<std::string,std::uint32_t> addedAssets;
  std::thread::id owner=std::this_thread::get_id();
  CharacterState player{};
@@ -101,7 +107,10 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpenVerified(const wchar
   const auto index=client/"map.inputs";
   if(!fs::is_regular_file(index)||fs::file_size(index)>128*1024)
    throw std::runtime_error("Missing map.inputs; recompile with current editor");
-  std::ifstream input(index,std::ios::binary);MapInputs entries;
+  std::ifstream indexStream(index,std::ios::binary);
+  const std::string inputBytes((std::istreambuf_iterator<char>(indexStream)),{});
+  if(indexStream.bad()||inputBytes.size()>128*1024)throw std::runtime_error("Invalid map.inputs read");
+  std::istringstream input(inputBytes);MapInputs entries;
   if(!ReadMapInputs(input,entries)||source.filename()!=fs::path(entries.map)||client.filename()!=fs::path(entries.map))
    throw std::runtime_error("Invalid map fingerprint or wrong map");
   A::Scene scene;A::FileInfo file;std::string error;const auto limits=Limits();
@@ -126,6 +135,29 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpenVerified(const wchar
     throw std::runtime_error("Map changed since compilation: "+entry.name);
   }
   auto state=std::make_unique<State>();
+  // Old packages keep working, but optional live editing stays disabled.
+  // Validate the correspondence against the actual loaded scene before use.
+  try {
+   const auto liveFile=client/"map.instances";
+   if(fs::is_regular_file(liveFile)&&fs::file_size(liveFile)<=8ull*1024*1024){
+    const auto inputHash=A::HashHex(A::ComputeSha256(std::as_bytes(std::span(inputBytes.data(),inputBytes.size()))));
+    std::ifstream live(liveFile,std::ios::binary);
+    LiveInstanceIndex candidate;
+    if(ReadLiveInstanceIndex(live,entries,inputHash,candidate)&&
+       candidate.rows.size()+scene.cells.size()==scene.instances.size()){
+     bool valid=true;
+     std::map<std::uint32_t,const A::Instance*> instances;
+     for(const auto& item:scene.instances)instances.emplace(item.id,&item);
+     for(const auto& row:candidate.rows){
+      const auto found=instances.find(row.id);
+      if(found==instances.end()||found->second->assetId!=row.asset||found->second->cellId!=row.cell){
+       valid=false;break;
+      }
+     }
+     if(valid)state->liveIndex=std::move(candidate);
+    }
+   }
+  }catch(...){state->liveIndex={};} // failure never disables normal playtest
   state->facade=activate(scene,file);state->scene=std::move(scene);
   message(output,outputSize,"");return state.release();
  }catch(const std::exception& e){message(output,outputSize,e.what());return nullptr;}
@@ -197,6 +229,68 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
   if(result.ceilingContact)flags|=PlayCeiling;
   playOutput(s->player,profile,flags,*out);return 1;
  }catch(...){return 0;}
+}
+
+extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveReady(void* handle) noexcept {
+ auto* s=static_cast<State*>(handle);
+ return s&&s->owner==std::this_thread::get_id()&&s->liveIndex.width&&
+        !s->labFacade&&s->facade&&s->facade->GetReadyWorld()?1:0;
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,const PhysicsInstanceEdit* requests,
+ std::uint32_t count,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!AmphyEditorBridgeLiveReady(handle)||!requests||!count||count>4096)
+   throw std::runtime_error("Live edit needs a verified indexed scene and no collision lab");
+  auto& idx=s->liveIndex;
+  std::map<std::uint32_t,const A::Instance*> instances;
+  for(const auto& item:s->scene.instances)instances.emplace(item.id,&item);
+  std::vector<EditorStaticInstanceEdit> edits;edits.reserve(count);
+  std::set<std::uint32_t> used;
+  // Resolve every request against the OLD scene before any mutation.
+  for(std::uint32_t i=0;i<count;++i){
+   const auto& r=requests[i];
+   if(r.remove>1||!r.crc||!r.cell||
+      LiveCell(r.before[0],r.before[1],idx.width,idx.height)!=r.cell||
+      (!r.remove&&LiveCell(r.after[0],r.after[1],idx.width,idx.height)!=r.cell))
+    throw std::runtime_error("Invalid live edit or cross-cell move");
+   std::uint32_t id=0;
+   for(const auto& row:idx.rows){
+    if(row.crc!=r.crc||row.cell!=r.cell)continue;
+    const auto it=instances.find(row.id);
+    if(it==instances.end())continue;
+    const auto& t=it->second->transform;
+    const float pose[]={t.translationCm.x,t.translationCm.y,t.translationCm.z,
+                        t.rotation.x,t.rotation.y,t.rotation.z,t.rotation.w};
+    if(SameLivePose(pose,r.before)){
+     if(id)throw std::runtime_error("Ambiguous coincident instances; recompile or edit separately");
+     id=row.id;
+    }
+   }
+   if(!id||!used.insert(id).second)throw std::runtime_error("No unique matching indexed instance");
+   EditorStaticInstanceEdit edit;edit.id=id;edit.remove=r.remove!=0;
+   if(!edit.remove){
+    if(!SameLivePose(r.after,r.after))throw std::runtime_error("Invalid target pose");
+    edit.transform={{r.after[0],r.after[1],r.after[2]},{r.after[3],r.after[4],r.after[5],r.after[6]}};
+   }
+   edits.push_back(edit);
+  }
+  auto next=s->scene.instances;
+  auto rows=idx.rows;
+  for(const auto& edit:edits){
+   const auto it=std::find_if(next.begin(),next.end(),[&](const auto& value){return value.id==edit.id;});
+   if(edit.remove){
+    next.erase(it);
+    rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const auto& row){return row.id==edit.id;}),rows.end());
+   }else it->transform=edit.transform;
+  }
+  std::string error;
+  if(!s->facade->EditStaticInstances(edits,1,&error))throw std::runtime_error(error);
+  s->scene.instances.swap(next);idx.rows.swap(rows);
+  s->playing=false;
+  message(diagnostic,diagnosticSize,"");return 1;
+ }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
+ catch(...){message(diagnostic,diagnosticSize,"Unknown live edit error");return 0;}
 }
 
 extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wchar_t* path,std::uint32_t cell,
