@@ -20,6 +20,7 @@ using namespace AmphyEditor;
 namespace {
 struct State {
  std::unique_ptr<RuntimePhysicsFacade> facade;
+ std::unique_ptr<RuntimePhysicsFacade> labFacade;
  A::Scene scene;
  std::unordered_map<std::string,std::uint32_t> addedAssets;
  std::thread::id owner=std::this_thread::get_id();
@@ -152,7 +153,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,con
   auto* s=static_cast<State*>(handle);
   if(!s||!start||!delta||!out||s->owner!=std::this_thread::get_id())return 0;
   s->playing=false;
-  const auto* world=s->facade->GetReadyWorld();
+  const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();
   const Vec3 origin{start[0],start[1],start[2]},direction{delta[0],delta[1],delta[2]};
   if(!world||!finite(origin)||!finite(direction)||std::hypot(direction.x,direction.y,direction.z)>100000.0f)return 0;
   const auto profile=PlayerCharacterProfile();
@@ -171,7 +172,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
   if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id()||
      !std::isfinite(vx)||!std::isfinite(vy)||!std::isfinite(dt)||
      dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f)return 0;
-  const auto* world=s->facade->GetReadyWorld();if(!world)return 0;
+  const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();if(!world)return 0;
   const auto profile=PlayerCharacterProfile();
   GroundCharacterController controller(*world,profile);
   const auto result=controller.SimulateVelocity(s->player,{vx,vy,0},dt);
@@ -200,6 +201,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wch
   if(source.assets.size()!=1||source.instances.size()!=1||source.instances[0].assetId!=source.assets[0].id||!identity(source.instances[0].transform))
    throw std::runtime_error("Expected a single reusable asset with identity instance");
   const std::string key=A::HashHex(info.sceneHash);
+  if(state->labFacade)throw std::runtime_error("Stop collision lab before editing map");
   auto candidate=state->scene;
   auto cache=state->addedAssets;
   std::uint32_t assetId;
@@ -230,4 +232,41 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeAdd(void* handle,const wch
   message(diagnostic,diagnosticSize,"");return 1;
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
  catch(...){message(diagnostic,diagnosticSize,"Unknown placement failure");return 0;}
+}
+
+// Temporary collision test overlay. Only play queries use the replacement.
+// Normal placement/ray queries and the verified authored snapshot stay intact.
+extern "C" __declspec(dllexport) int AmphyEditorBridgeSetLab(void* handle,const float* boxes,
+ std::uint32_t count,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+ try{
+  auto* state=static_cast<State*>(handle);
+  if(!state||state->owner!=std::this_thread::get_id())throw std::runtime_error("Invalid lab request");
+  if(count==0){state->playing=false;state->labFacade.reset();return 1;}
+  if(!boxes||count>128||state->scene.cells.empty())throw std::runtime_error("Lab requires 1..128 boxes and a current map");
+  auto candidate=state->scene;
+  A::Asset asset;asset.id=nextId(candidate.assets);asset.name="temporary-editor-lab";
+  for(std::uint32_t i=0;i<count;++i){
+   const float* b=boxes+7*i;
+   for(int k=0;k<7;++k)if(!std::isfinite(b[k]))throw std::runtime_error("Non-finite lab box");
+   if(std::abs(b[0])>1e6f||std::abs(b[1])>1e6f||std::abs(b[2])>1e6f||
+      b[3]<2||b[4]<2||b[5]<2||b[3]>20000||b[4]>20000||b[5]>20000||
+      (b[6]!=1&&b[6]!=2&&b[6]!=3))throw std::runtime_error("Invalid lab box dimensions, position or role");
+   A::Shape shape;shape.id=i+1;shape.kind=A::ShapeKind::Box;
+   shape.flags=static_cast<std::uint32_t>(b[6]);
+   shape.dimensionsCm={b[3],b[4],b[5]};
+   shape.localTransform.translationCm={b[0],b[1],b[2]};
+   asset.shapes.push_back(std::move(shape));
+  }
+  const auto id=asset.id;candidate.assets.push_back(std::move(asset));
+  A::Instance instance;instance.id=nextId(candidate.instances);instance.assetId=id;
+  instance.cellId=candidate.cells.front().id;candidate.instances.push_back(instance);
+  std::vector<std::byte> bytes;std::string error;const auto limits=Limits();
+  if(!A::Write(candidate,bytes,&error,limits))throw std::runtime_error(error);
+  A::Scene checked;A::FileInfo file;
+  if(!A::Read(bytes,checked,&file,&error,limits))throw std::runtime_error(error);
+  auto replacement=activate(checked,file);
+  state->playing=false;state->labFacade=std::move(replacement);
+  message(diagnostic,diagnosticSize,"");return 1;
+ }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
+ catch(...){message(diagnostic,diagnosticSize,"Unknown lab error");return 0;}
 }
