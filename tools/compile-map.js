@@ -57,6 +57,7 @@ async function prepare(root,bindings,configDir,stage){
  const settingBytes=await plain(path.join(root,'Setting.txt'),1024*1024);
  const s=settings(settingBytes.toString('utf8')),grids=[],attrs=[],placed=[],assetIds=new Map(),assets=[],skips=new Map();
  let allObjects=0;
+ const liveRows=[];
  for(let y=0;y<s.height;y++)for(let x=0;x<s.width;x++){
   const name=sectorName(x,y),dir=path.join(root,name),id=y*s.width+x+1;
   const grid=heights(await plain(path.join(dir,'height.raw'),131*131*2),s.heightScale);
@@ -78,7 +79,11 @@ async function prepare(root,bindings,configDir,stage){
     assets.push({crc:item.crc,basis:binding.basis,sourceHash:digest(bytes)});
     await fs.writeFile(path.join(stage,'asset-'+id+'.amphycol'),bytes,{flag:'wx'});
    }
-   placed.push([assetIds.get(item.crc),item.x,-item.y,item.z,...mapRotation(item.ypr)]);
+   const assetId=assetIds.get(item.crc),sectors=s.width*s.height;
+   placed.push([assetId,item.x,-item.y,item.z,...mapRotation(item.ypr)]);
+   // Match the exact ID/cell assignment in native/MapCompile.cpp.
+   const cell=Math.floor(-item.y/SECTOR)*s.width+Math.floor(item.x/SECTOR)+1;
+   liveRows.push([sectors+placed.length,item.crc,sectors+assetId,cell]);
   }
  }
  const plan=['AMPHYMAPPLAN 1 '+mapName+' '+s.width+' '+s.height+' '+assets.length+' '+placed.length,...assets.map(a=>a.basis),...placed.map(p=>p.join(' '))].join('\n')+'\n';
@@ -92,7 +97,7 @@ async function prepare(root,bindings,configDir,stage){
    let pos=0;while(pos<b.length){const {bytesWritten}=await raw.write(b,pos,b.length-pos);if(!bytesWritten)throw Error('Short raw write');pos+=bytesWritten;}
   }
  }finally{await raw.close();}
- return {mapName,settings:s,assets,objects:allObjects,collisionInstances:placed.length,nonColliding:[...skips].map(([crc,count])=>({crc,count,reason:bindings.assets[String(crc)].reason}))};
+ return {mapName,settings:s,assets,liveRows,objects:allObjects,collisionInstances:placed.length,nonColliding:[...skips].map(([crc,count])=>({crc,count,reason:bindings.assets[String(crc)].reason}))};
 }
 async function main(){
  const args=process.argv.slice(2);
@@ -124,7 +129,14 @@ async function main(){
   await fs.writeFile(path.join(client,'map.amphycol'),collision,{flag:'wx'});
   await fs.writeFile(path.join(server,'map.amphycol'),collision,{flag:'wx'});
   await verifyMap(source,snapshot);
-  await fs.writeFile(path.join(client,'map.inputs'),fingerprint(mapName,info.settings.width,info.settings.height,result.sceneHash,snapshot),{flag:'wx'});
+  const mapInputs=fingerprint(mapName,info.settings.width,info.settings.height,result.sceneHash,snapshot);
+  await fs.writeFile(path.join(client,'map.inputs'),mapInputs,{flag:'wx'});
+  const liveRows=info.liveRows;delete info.liveRows;
+  if(result.instances!==info.settings.width*info.settings.height+liveRows.length)throw Error('Native instance count mismatch');
+  // Editor-only optional index; no change to AMPHYCOL or server package.
+  const instanceIndex=['AMPHYINSTANCES 1 '+result.sceneHash+' '+digest(mapInputs)+' '+info.settings.width+' '+info.settings.height+' '+liveRows.length,
+    ...liveRows.map(row=>row.join(' '))].join('\n')+'\n';
+  await fs.writeFile(path.join(client,'map.instances'),instanceIndex,{flag:'wx'});
   const manifest={version:1,scope:'local-test-map-package',mapIndex:9001,...info,native:result,
    coordinateBasis:'map-local-cm-z-up',worldOrigin:[info.settings.baseX,info.settings.baseY,0],
    collisionSha256:digest(collision),serverAttrSha256:digest(attr),attributePolicy:cfg.attributePolicy,
