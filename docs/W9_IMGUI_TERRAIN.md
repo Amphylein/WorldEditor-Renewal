@@ -2,6 +2,8 @@
 
 Incremental source candidate after W9_IMGUI_MAP_FILES and W9_IMGUI_MAP_DISPLAY.
 No changes to Jolt, physics DLL, map formats or playtest controller.
+The installer explicitly includes MapAccessorTerrain.h in ModernUI.cpp for
+brush enum definitions, rather than relying on transitive headers.
 
 - Hidden MFC map pages no longer run UpdatePage in response to scene
   refresh callbacks while the ImGui context is active. Previously this

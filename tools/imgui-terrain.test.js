@@ -44,6 +44,7 @@ for(const style of ['LF','CRLF','mixed'])test('direct brush command anchors and 
     assert.match(brush,/modernBrushMode\(true,false,false,false\)/);
     assert.match(brush,/map->SetDrawOnlyOnBlankTile\(blankOnly\)/);
     assert.match(out['ModernUI/ModernUI.cpp'],/Only blank tiles/);
+    assert.match(out['ModernUI/ModernUI.cpp'],/#include "\.\.\/DataCtrl\/MapAccessorTerrain\.h"/);
 });
 test('refuse unknown local changes without changing sources',()=>{
     const input=display.patchFiles(files.patchFiles(sources()));

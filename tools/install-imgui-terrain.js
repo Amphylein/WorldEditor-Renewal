@@ -62,6 +62,11 @@ const edits=[
     "path": "ModernUI/ModernUI.cpp",
     "old": "button(\"Terrain\",Terrain,ready);",
     "new": "ImGui::BeginDisabled(!ready);if(ImGui::Button(\"Terrain tools\",ImVec2(-1,0)))ImGui::SetWindowFocus(\"Terrain tools\");ImGui::EndDisabled();"
+  },
+  {
+    "path": "ModernUI/ModernUI.cpp",
+    "old": "#include \"../DataCtrl/MapAccessorOutdoor.h\"",
+    "new": "#include \"../DataCtrl/MapAccessorOutdoor.h\"\n#include \"../DataCtrl/MapAccessorTerrain.h\""
   }
 ];
 function patchFiles(sources){const result={...sources};for(const e of edits){if(typeof result[e.path]!=='string')throw Error('Missing input '+e.path);result[e.path]=patchText(result[e.path],e);}return result;}
