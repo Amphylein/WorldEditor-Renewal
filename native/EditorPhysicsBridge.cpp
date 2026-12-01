@@ -9,6 +9,7 @@
 #include <span>
 #include <set>
 #include "EditorPlayProfile.h"
+#include "EditorPlayNavigation.h"
 #include <cstdlib>
 #include <cstdio>
 #include <fstream>
@@ -49,6 +50,7 @@ struct State {
  std::unordered_map<std::string,std::uint32_t> addedAssets;
  std::thread::id owner=std::this_thread::get_id();
  CharacterState player{};
+ std::uint32_t navigationMode=PlayWalk;
  bool playing=false;
  std::uint32_t nextPlacedId=0;
 };
@@ -215,7 +217,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,con
      hit.normal.z<std::cos(profile.maxSlopeDegrees*3.14159265358979323846f/180.0f))return 0;
   const Vec3 center{hit.position.x,hit.position.y,hit.position.z+profile.cylinderHalfHeightCm+profile.radiusCm+profile.skinWidthCm};
   if(world->CapsuleOverlaps(center,profile.cylinderHalfHeightCm,profile.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return 0;
-  s->player={center,true,hit.normal};s->playing=true;
+  s->player={center,true,hit.normal};s->navigationMode=PlayWalk;s->playing=true;
   std::fprintf(stderr,"[INFO] Playtest profile: step up %.1f cm, step down %.1f cm, radius %.1f cm, detailed descent %s\n",
                profile.maxStepUpCm,profile.maxStepDownCm,profile.radiusCm,profile.detailedStairDescent?"on":"off");
   std::fprintf(stderr,"[INFO] Adaptive stair assistance: %s\n",adaptiveStairsEnabled()?"on":"off");
@@ -227,7 +229,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
   auto* s=static_cast<State*>(handle);
   if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id()||
      !std::isfinite(vx)||!std::isfinite(vy)||!std::isfinite(dt)||
-     dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f)return 0;
+     dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f||s->navigationMode!=PlayWalk)return 0;
   const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();if(!world)return 0;
   const auto& profile=s->playProfile;
   GroundCharacterController controller(*world,profile);
@@ -244,6 +246,27 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
  }catch(...){return 0;}
 }
 
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlaySetMode(void* handle,std::uint32_t mode,PhysicsPlayState* out) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id())return 0;
+  auto* facade=s->labFacade?s->labFacade.get():s->facade.get();
+  const auto* world=facade?facade->GetReadyWorld():nullptr;
+  if(!world||!Navigation::ChangeMode(*world,s->playProfile,s->player,s->navigationMode,mode))return 0;
+  playOutput(s->player,s->playProfile,0,*out);return 1;
+ }catch(...){return 0;}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStepEx(void* handle,float vx,float vy,float vz,float dt,PhysicsPlayState* out) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id())return 0;
+  auto* facade=s->labFacade?s->labFacade.get():s->facade.get();
+  const auto* world=facade?facade->GetReadyWorld():nullptr;
+  std::uint32_t flags=0;
+  if(!world||!Navigation::Step(*world,s->playProfile,s->player,s->navigationMode,{vx,vy,vz},dt,flags))return 0;
+  playOutput(s->player,s->playProfile,flags,*out);return 1;
+ }catch(...){return 0;}
+}
 extern "C" __declspec(dllexport) int AmphyEditorBridgeWorldReady(void* handle) noexcept {
  auto* s=static_cast<State*>(handle);
  return s&&s->owner==std::this_thread::get_id()&&s->facade&&s->facade->GetReadyWorld()?1:0;
