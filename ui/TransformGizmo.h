@@ -1,4 +1,4 @@
-// GPL-3.0. World-axis translate gizmo; one transaction on release.
+// GPL-3.0. World-axis translation and authored Euler rotation; one transaction on release.
 // No map changes during preview. Keeps existing physics invalidation and undo.
 #pragma once
 #include "ObjectTransforms.h"
@@ -6,9 +6,15 @@
 #include <algorithm>
 namespace AmphyGizmo {
 using namespace AmphyGizmoMath;
+inline constexpr int RingSamples=49;
+constexpr double Pi=3.14159265358979323846;
 struct Layout {
  CPoint center{0,0},tips[3]{CPoint(0,0),CPoint(0,0),CPoint(0,0)};
  bool visible[3]{};
+ bool rotation=false,ringVisible[3][RingSamples]{};
+ CPoint ring[3][RingSamples];
+ D3DXVECTOR3 normal[3],u[3],v[3];
+ float radius=0;
  D3DXVECTOR3 pivot{},ends[3]{};
  D3DXMATRIX vp{},inverse{};
  CRect client{};
@@ -20,12 +26,12 @@ struct Drag {
  AmphyObjectTransform::Selection selection;
  Layout layout{};
  int axis=-1;
- double start=0,delta=0,grid=0;
+ double start=0,delta=0,grid=0,lastAngle=0,angleAccum=0;
 };
 inline Drag drag;
 inline bool enabled=true;
-inline bool snapping=false;
-inline float gridCm=100.f;
+inline bool snapping=false,rotate=false;
+inline float gridCm=100.f,gridDegrees=15.f;
 inline const char* status="Select an object, then drag an axis.";
 inline D3DXVECTOR3 axisVector(int a){return D3DXVECTOR3(a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f);}
 inline Vec vec(const D3DXVECTOR3& v){return {v.x,v.y,v.z};}
@@ -41,7 +47,9 @@ inline bool Project(const D3DXVECTOR3& p,const Layout& l,CPoint& result,bool onS
 }
 inline bool MakeLayout(const AmphyObjectTransform::Selection& selected,const D3DXMATRIX& vp,const CRect& client,Layout& l){
  if(selected.empty()||client.Width()<=0||client.Height()<=0)return false;
- l=Layout{};l.vp=vp;l.client=client;
+ l=Layout{};l.vp=vp;l.client=client;l.rotation=rotate;
+ if(l.rotation&&selected.size()!=1)return false;
+ for(int a=0;a<3;++a)for(int j=0;j<RingSamples;++j)l.ring[a][j]=CPoint(0,0);
  if(!D3DXMatrixInverse(&l.inverse,nullptr,&vp))return false;
  double x=0,y=0,z=0;
  for(const auto& item:selected){x+=item.transform[0];y+=item.transform[1];z+=item.transform[2]+item.transform[3];}
@@ -62,6 +70,32 @@ inline bool MakeLayout(const AmphyObjectTransform::Selection& selected,const D3D
  if(longest<1)return false;
  const float length=float((std::max)(1.,(std::min)(100000.,double(probe)*85./longest)));
  bool any=false;
+ if(l.rotation){
+  // D3DXMatrixRotationYawPitchRoll composes Rz(roll), Rx(pitch), Ry(yaw).
+  // Rings represent the actual editable Euler channels, not a fictional
+  // world-axis rotation of a group about its centroid.
+  const auto& t=selected.front().transform;
+  D3DXMATRIX ry,rx,rxy;
+  D3DXMatrixRotationY(&ry,D3DXToRadian(t[4]));
+  D3DXMatrixRotationX(&rx,D3DXToRadian(t[5]));
+  D3DXMatrixMultiply(&rxy,&rx,&ry);
+  l.normal[0]=axisVector(0);D3DXVec3TransformNormal(&l.normal[0],&l.normal[0],&ry);
+  l.normal[1]=axisVector(1);
+  l.normal[2]=axisVector(2);D3DXVec3TransformNormal(&l.normal[2],&l.normal[2],&rxy);
+  l.radius=length*.8f;
+  for(int a=0;a<3;++a){
+   const auto ref=std::abs(l.normal[a].z)<.9f?axisVector(2):axisVector(1);
+   D3DXVec3Cross(&l.u[a],&ref,&l.normal[a]);D3DXVec3Normalize(&l.u[a],&l.u[a]);
+   D3DXVec3Cross(&l.v[a],&l.normal[a],&l.u[a]);D3DXVec3Normalize(&l.v[a],&l.v[a]);
+   for(int j=0;j<RingSamples;++j){
+    const double angle=2*Pi*j/(RingSamples-1);
+    const auto p=l.pivot+(l.u[a]*float(std::cos(angle))+l.v[a]*float(std::sin(angle)))*l.radius;
+    l.ringVisible[a][j]=Project(p,l,l.ring[a][j],true);
+    if(j&&l.ringVisible[a][j]&&l.ringVisible[a][j-1])any=true;
+   }
+  }
+  return any;
+ }
  for(int a=0;a<3;++a){
   l.ends[a]=l.pivot+axisVector(a)*length;
   l.visible[a]=Project(l.ends[a],l,l.tips[a],true)&&
@@ -75,7 +109,8 @@ inline bool RayParameter(const Layout& l,int a,CPoint mouse,double& result){
  D3DXVECTOR3 n(x,y,0),f(x,y,1);
  D3DXVec3TransformCoord(&n,&n,&l.inverse);
  D3DXVec3TransformCoord(&f,&f,&l.inverse);
- return AxisParameter(vec(l.pivot),vec(axisVector(a)),vec(n),vec(f),result);
+ return l.rotation?PlaneAngle(vec(l.pivot),vec(l.normal[a]),vec(l.u[a]),vec(l.v[a]),vec(n),vec(f),result)
+                  :AxisParameter(vec(l.pivot),vec(axisVector(a)),vec(n),vec(f),result);
 }
 inline bool CanShow(CSceneMap& scene,CMapManagerAccessor& map){
  return enabled&&map.IsMapReady()&&scene.ModernObjectMode()&&
@@ -88,9 +123,17 @@ inline bool Begin(CSceneMap& scene,CMapManagerAccessor& map,const D3DXMATRIX& vp
  if(!AmphyObjectTransform::Capture(map,selected)||!MakeLayout(selected,vp,client,l))return false;
  if(std::hypot(double(mouse.x-l.center.x),double(mouse.y-l.center.y))<14)return false;
  int axis=-1;double best=64;
- for(int a=0;a<3;++a)if(l.visible[a]){
-  const double d=SegmentDistance2(mouse.x,mouse.y,l.center.x,l.center.y,l.tips[a].x,l.tips[a].y);
-  if(d<best){best=d;axis=a;}
+ for(int a=0;a<3;++a){
+  if(l.rotation){
+   for(int j=1;j<RingSamples;++j)if(l.ringVisible[a][j]&&l.ringVisible[a][j-1]){
+    const auto& p=l.ring[a][j-1];const auto& q=l.ring[a][j];
+    const double d=SegmentDistance2(mouse.x,mouse.y,p.x,p.y,q.x,q.y);
+    if(d<best){best=d;axis=a;}
+   }
+  }else if(l.visible[a]){
+   const double d=SegmentDistance2(mouse.x,mouse.y,l.center.x,l.center.y,l.tips[a].x,l.tips[a].y);
+   if(d<best){best=d;axis=a;}
+  }
  }
  if(axis<0)return false;
  double t=0;
@@ -99,10 +142,11 @@ inline bool Begin(CSceneMap& scene,CMapManagerAccessor& map,const D3DXMATRIX& vp
   return true; // do not select an object behind the handle
  }
  drag=Drag{};drag.scene=&scene;drag.map=&map;drag.generation=map.GetCollisionOverlayGeneration();
- drag.selection=std::move(selected);drag.layout=l;drag.axis=axis;drag.start=t;
- drag.grid=snapping&&std::isfinite(gridCm)?(std::max)(1.f,(std::min)(10000.f,gridCm)):0;
- status="Drag axis, release to apply. Escape cancels.";
- AmphyEditorDiag::Log("GIZMO","Begin axis=%d count=%zu",axis,drag.selection.size());
+ drag.selection=std::move(selected);drag.layout=l;drag.axis=axis;drag.start=drag.lastAngle=t;
+ const float step=l.rotation?gridDegrees:gridCm;
+ drag.grid=snapping&&std::isfinite(step)?(std::max)(1.f,(std::min)(l.rotation?90.f:10000.f,step)):0;
+ status=l.rotation?"Drag ring, release to apply. Escape cancels.":"Drag axis, release to apply. Escape cancels.";
+ AmphyEditorDiag::Log("GIZMO","Begin mode=%s axis=%d count=%zu",l.rotation?"rotate":"move",axis,drag.selection.size());
  return true;
 }
 inline bool Active(const CSceneMap& scene){return drag.scene==&scene&&drag.axis>=0;}
@@ -110,8 +154,14 @@ inline bool Update(CSceneMap& scene,CPoint mouse){
  if(!Active(scene))return false;
  double t=0;
  if(RayParameter(drag.layout,drag.axis,mouse,t)){
-  const double d=Snap(t-drag.start,drag.grid);
-  if(std::isfinite(d)&&std::abs(d)<=100000.)drag.delta=d;
+  if(drag.layout.rotation){
+   drag.angleAccum+=AngleDelta(t,drag.lastAngle);drag.lastAngle=t;
+   const double d=std::round(Snap(drag.angleAccum*180/Pi,drag.grid));
+   if(std::isfinite(d))drag.delta=std::remainder(d,360.);
+  }else{
+   const double d=Snap(t-drag.start,drag.grid);
+   if(std::isfinite(d)&&std::abs(d)<=100000.)drag.delta=d;
+  }
  }
  return true;
 }
@@ -127,6 +177,16 @@ inline bool Finish(CSceneMap& scene,CMapManagerAccessor* map,bool apply){
   status="Selection changed; gizmo cancelled";return true;
  }
  if(std::abs(d.delta)<.01){status="No change";return true;}
+ if(d.layout.rotation){
+  if(actual.size()!=1){status="Rotation requires one selected object";return true;}
+  const float angle=float(d.delta);
+  map->BackupObject();
+  map->AddSelectedObjectRotation(d.axis==1?angle:0.f,d.axis==0?angle:0.f,d.axis==2?angle:0.f);
+  map->BackupObjectCurrent();
+  status="Rotation applied. Reprepare Jolt scene.";
+  AmphyEditorDiag::Log("GIZMO","Commit rotate channel=%d degrees=%.1f",d.axis,d.delta);
+  return true;
+ }
  const auto delta=axisVector(d.axis)*float(d.delta);
  // AreaData is stored per sector. Until rehoming has its own transaction,
  // never move a gizmo selection into another sector or beyond map bounds.
@@ -154,7 +214,10 @@ inline bool GetLayout(CSceneMap& scene,CMapManagerAccessor& map,const D3DXMATRIX
  if(!CanShow(scene,map))return false;
  if(Active(scene)){
   l=drag.layout;active=drag.axis;amount=float(drag.delta);
-  previewValid=Project(l.pivot+axisVector(active)*amount,l,preview,true);
+  if(l.rotation){
+   const double a=drag.start+amount*Pi/180;
+   previewValid=Project(l.pivot+(l.u[active]*float(std::cos(a))+l.v[active]*float(std::sin(a)))*l.radius,l,preview,true);
+  }else previewValid=Project(l.pivot+axisVector(active)*amount,l,preview,true);
   return true;
  }
  AmphyObjectTransform::Selection selected;
