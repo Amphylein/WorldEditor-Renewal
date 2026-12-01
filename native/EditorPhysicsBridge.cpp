@@ -233,11 +233,19 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
 
 extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveReady(void* handle) noexcept {
  auto* s=static_cast<State*>(handle);
+#ifdef AMPHY_EDITOR_LIVE_INSTANCES
  return s&&s->owner==std::this_thread::get_id()&&s->liveIndex.width&&
         !s->labFacade&&s->facade&&s->facade->GetReadyWorld()?1:0;
+#else
+ (void)s;return 0;
+#endif
 }
 extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,const PhysicsInstanceEdit* requests,
  std::uint32_t count,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
+#ifndef AMPHY_EDITOR_LIVE_INSTANCES
+ (void)handle;(void)requests;(void)count;
+ message(diagnostic,diagnosticSize,"Live instance backend not built");return 0;
+#else
  try{
   auto* s=static_cast<State*>(handle);
   if(!AmphyEditorBridgeLiveReady(handle)||!requests||!count||count>4096)
@@ -291,6 +299,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
   message(diagnostic,diagnosticSize,"");return 1;
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
  catch(...){message(diagnostic,diagnosticSize,"Unknown live edit error");return 0;}
+#endif
 }
 
 namespace {
