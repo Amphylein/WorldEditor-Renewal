@@ -46,6 +46,11 @@ CharacterState walk(const PhysicsWorld& world,const CharacterProfile& p,Characte
   const float v=std::clamp(dx*60.f,-speed,speed);
   const auto result=ctrl.SimulateVelocity(state,{v,0,0},1.f/60.f);
   state=result.state;
+  if(p.adaptiveStairs&&n%31==0&&state.grounded){
+   const auto idle=ctrl.SimulateVelocity(state,{0,0,0},1.f/60.f).state;
+   require(idle.grounded&&std::abs(idle.positionCm.z-state.positionCm.z)<1.5f,"idle stair support lost or drifted");
+   state=idle;
+  }
   if(std::abs(state.positionCm.x-before.x)<.01f){
    if(++stalls>=60){
     std::cout<<"STALL x="<<state.positionCm.x<<" feet="<<state.positionCm.z-half(p)
@@ -91,7 +96,7 @@ void safety(){
  }
  {
   PhysicsWorld world;init(world);flight(world,60,100,false);
-  require(world.AddStaticBox({0,0,190},{55,170,10},{},CollisionRole::Blocker).IsValid(),"low ceiling");
+  require(world.AddStaticBox({0,0,220},{55,170,10},{},CollisionRole::Blocker).IsValid(),"low ceiling");
   const auto state=walk(world,p,{{-180,0,half(p)},true,{0,0,1}},250,200);
   require(state.positionCm.x<50,"adaptive stairs passed through ceiling");
  }
