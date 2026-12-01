@@ -62,11 +62,26 @@ int main(){
   check(hit(500,650,0)==floor&&hit(1650,500,100)==b,"remove affected wrong body");
   check(!facade.EditStaticInstances({remove},1,&error),"deleted id reused");
   check(facade.GetLoadedBodyCount()==2,"body leak");
+  A::Instance added{4,2,1,{{2000,500,50},{}}};
+  check(facade.AddEditorStaticInstance(added,nullptr,1,&error),"cached asset insertion");
+  hit(2150,500,150);
+  check(hit(1650,500,100)==b&&hit(100,100,0)==floor,"insertion replaced unrelated bodies");
+  check(!facade.AddEditorStaticInstance(added,nullptr,1,&error),"duplicate insertion accepted");
+  auto extra=scene.assets[1];extra.id=3;extra.name="new_asset";
+  A::Instance newInstance{5,3,1,{{2500,500,200},{}}};
+  auto invalid=extra;invalid.shapes[0].dimensionsCm={-1,100,20};
+  check(!facade.AddEditorStaticInstance(newInstance,&invalid,1,&error),"invalid asset accepted");
+  check(hit(2650,500,0)==floor,"failed insert changed scene");
+  check(facade.AddEditorStaticInstance(newInstance,&extra,1,&error),"new asset insertion");
+  hit(2650,500,300);
+  check(hit(1650,500,100)==b&&facade.GetReadyWorld()==world,"new asset rebuilt world");
+  check(facade.GetLoadedBodyCount()==4,"insertion body count");
   check(facade.UnloadCell(1,1),"unload");
   check(facade.LoadCell(1,1,&error),"reload");
   hit(500,650,0);hit(1650,500,100);
-  check(facade.GetLoadedBodyCount()==2,"deleted body resurrected");
-  std::cout<<"Live replacement, rotation, deletion, rejection, unchanged body IDs and reload passed\n";
+  hit(2150,500,150);hit(2650,500,300);
+  check(facade.GetLoadedBodyCount()==4,"deleted body resurrected or inserted body lost");
+  std::cout<<"Live insertion, replacement, rotation, deletion, rejection, unchanged body IDs and reload passed\n";
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
