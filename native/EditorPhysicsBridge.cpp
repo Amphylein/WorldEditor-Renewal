@@ -270,3 +270,34 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeSetLab(void* handle,const 
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
  catch(...){message(diagnostic,diagnosticSize,"Unknown lab error");return 0;}
 }
+
+// Read-only independent probe from the actual active play world, not the
+// authored scene's editor picking ray. No controller state is changed.
+extern "C" __declspec(dllexport) int AmphyEditorBridgeGroundProbe(void* handle,PhysicsGroundProbe* out) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||!out||!s->playing||s->owner!=std::this_thread::get_id())return 0;
+  const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();
+  if(!world)return 0;
+  const auto p=PlayerCharacterProfile();
+  const auto center=s->player.positionCm;
+  const float slope=std::cos(p.maxSlopeDegrees*3.14159265358979323846f/180.0f);
+  PhysicsGroundProbe result{};
+  result.feetZ=center.z-p.cylinderHalfHeightCm-p.radiusCm-p.skinWidthCm;
+  const Vec3 origin{center.x,center.y,center.z-p.cylinderHalfHeightCm};
+  const auto floor=world->RayCast(origin,{0,0,-400},QueryMask::Ground);
+  if(floor.hit){
+   result.floorZ=floor.position.z;result.floorNormalZ=floor.normal.z;result.floorBody=floor.body.value;
+   result.flags|=1u;
+   if(floor.fraction<=1e-5f)result.flags|=4u;
+  }
+  const Vec3 raised{center.x,center.y,center.z+p.maxStepUpCm};
+  const auto sweep=world->ShapeCastCapsule(raised,p.cylinderHalfHeightCm,p.radiusCm,
+      {0,0,-(p.maxStepUpCm+p.maxStepDownCm+p.groundSnapCm)},QueryMask::Ground,slope);
+  if(sweep.hit){
+   result.contactZ=sweep.position.z;result.contactNormalZ=sweep.normal.z;
+   result.contactBody=sweep.body.value;result.fraction=sweep.fraction;result.flags|=2u;
+  }
+  *out=result;return 1;
+ }catch(...){return 0;}
+}
