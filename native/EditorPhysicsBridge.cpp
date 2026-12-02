@@ -10,6 +10,7 @@
 #include <set>
 #include "EditorPlayProfile.h"
 #include "EditorPlayNavigation.h"
+#include "EditorNativePlatform.h"
 #include <cstdlib>
 #include <cstdio>
 #include <fstream>
@@ -52,6 +53,9 @@ struct State {
  CharacterState player{};
  std::uint32_t navigationMode=PlayWalk;
  bool playing=false;
+ std::map<std::uint32_t,Platform::Track> platforms;
+ std::uint32_t nextPlatform=1;
+ std::uint64_t platformTicks=0;
  std::uint32_t nextPlacedId=0;
 };
 void message(char* out,std::uint32_t size,const char* text) noexcept {
@@ -203,6 +207,92 @@ void playOutput(const CharacterState& s,const CharacterProfile& p,std::uint32_t 
       p.radiusCm,p.cylinderHalfHeightCm,p.skinWidthCm,flags|(s.grounded?PlayGrounded:0u)};
 }
 }
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformAdd(void* handle,const PhysicsPlatformDesc* desc,
+ const char* clip,const float* keys,const void* bytes,std::uint32_t size,std::uint32_t* id,char* diagnostic,std::uint32_t capacity) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||s->owner!=std::this_thread::get_id()||s->playing||s->labFacade||!desc||!clip||!keys||!bytes||!id||
+     !size||size>32u*1024u*1024u||desc->keyCount<2||desc->keyCount>20000||s->platforms.size()>=128||
+     desc->bone>254||desc->clip!=0||desc->staticTriangles>1000000||desc->movingTriangles>2048||desc->collisionFlags>3)
+   throw std::runtime_error("Invalid platform registration");
+  const auto len=strnlen_s(clip,65);if(!len||len>64)throw std::runtime_error("Invalid platform clip");
+  Platform::Track t;
+  t.info.sourceBoneIndex=static_cast<int>(desc->bone);t.info.clipIndex=static_cast<int>(desc->clip);
+  t.info.staticTriangles=static_cast<int>(desc->staticTriangles);t.info.movingTriangles=static_cast<int>(desc->movingTriangles);
+  t.info.collisionFlags=static_cast<int>(desc->collisionFlags);t.info.durationSeconds=desc->duration;t.info.clipName.assign(clip,len);
+  for(unsigned i=0;i<desc->keyCount;++i)t.info.keys.push_back({keys[4*i],{keys[4*i+1],keys[4*i+2],keys[4*i+3]}});
+  if(!t.info.Validate()||!t.info.HasMovingCollision())throw std::runtime_error("Invalid native platform metadata or no moving collision");
+  for(size_t i=1;i<t.info.keys.size();++i){
+   const auto& a=t.info.keys[i-1];const auto& b=t.info.keys[i];
+   if(std::hypot(b.deltaCm[0]-a.deltaCm[0],b.deltaCm[1]-a.deltaCm[1],b.deltaCm[2]-a.deltaCm[2])>
+      1200.f*(b.seconds-a.seconds))throw std::runtime_error("Platform speed exceeds 1200 cm/s");
+  }
+  t.base={desc->position[0],desc->position[1],desc->position[2]};
+  t.rotation={desc->rotation[0],desc->rotation[1],desc->rotation[2],desc->rotation[3]};
+  if(!Navigation::InBounds(t.base)||!Platform::Unit(t.rotation))throw std::runtime_error("Invalid platform placement");
+  A::Scene source;std::string error;
+  if(!A::Read(std::span(static_cast<const std::byte*>(bytes),size),source,nullptr,&error,Limits()))throw std::runtime_error(error);
+  auto vertices=Platform::ConvexVertices(source,desc->movingTriangles);
+  auto* world=s->facade->GetEditorKinematicWorld();if(!world)throw std::runtime_error("No ready physics world");
+  if(s->nextPlatform==0xffffffffu)throw std::runtime_error("Platform ID exhausted");
+  auto [it,inserted]=s->platforms.emplace(s->nextPlatform,std::move(t));
+  if(!inserted)throw std::runtime_error("Duplicate platform ID");
+  try{
+   auto& track=it->second;
+   if(!Platform::Sample(track,double(s->platformTicks)/60.,track.delta,track.phase))throw std::runtime_error("Platform sample failed");
+   track.body=world->AddKinematicHull(vertices,Platform::Add(track.base,track.delta),track.rotation);
+   if(!track.body.IsValid())throw std::runtime_error("Jolt refused platform hull");
+  }catch(...){s->platforms.erase(it);throw;}
+  *id=s->nextPlatform++;message(diagnostic,capacity,"");return 1;
+ }catch(const std::exception& e){message(diagnostic,capacity,e.what());return 0;}
+ catch(...){message(diagnostic,capacity,"Platform registration failed");return 0;}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformPhase(void* handle,std::uint32_t id,float* phase) noexcept {
+ auto* s=static_cast<State*>(handle);if(!s||!phase||s->owner!=std::this_thread::get_id())return 0;
+ const auto it=s->platforms.find(id);if(it==s->platforms.end())return 0;*phase=it->second.phase;return 1;
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformClear(void* handle) noexcept {
+ auto* s=static_cast<State*>(handle);if(!s||s->owner!=std::this_thread::get_id())return 0;
+ auto* world=s->facade->GetEditorKinematicWorld();if(!world)return 0;
+ s->playing=false;
+ for(const auto& item:s->platforms)if(!world->RemoveBody(item.second.body))return 0;
+ s->platforms.clear();s->platformTicks=0;return 1;
+}
+namespace {
+bool advancePlatforms(State& s,float dt){
+ if(s.platforms.empty())return true;
+ if(s.labFacade||std::abs(dt-1.f/60.f)>1.e-5f)return false;
+ auto* world=s.facade->GetEditorKinematicWorld();if(!world)return false;
+ const auto& p=s.playProfile;
+ const float feet=s.player.positionCm.z-p.cylinderHalfHeightCm-p.radiusCm;
+ const auto support=s.navigationMode==PlayWalk&&s.player.grounded?
+    world->RayCast({s.player.positionCm.x,s.player.positionCm.y,feet+2.f},{0,0,-(p.skinWidthCm+5.f)},QueryMask::Ground):QueryHit{};
+ const float slope=std::cos(p.maxSlopeDegrees*3.14159265358979323846f/180.f);
+ struct Target { Platform::Track* track;Vec3 delta;float phase; };
+ std::vector<Target> targets;targets.reserve(s.platforms.size());
+ Vec3 carry{};
+ for(auto& entry:s.platforms){
+  auto& t=entry.second;Vec3 next{};float phase=0;
+  if(!Platform::Sample(t,double(s.platformTicks+1)/60.,next,phase))return false;
+  const auto displacement=Platform::Sub(next,t.delta);
+  if(support.hit&&support.body.value==t.body.value&&support.normal.z>=slope)carry=displacement;
+  targets.push_back({&t,next,phase});
+ }
+ if(s.navigationMode==PlayWalk&&Navigation::Length(carry)>.0001f){
+  const auto hit=world->ShapeCastCapsule(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,carry,QueryMask::Blocker);
+  if(hit.hit&&hit.fraction<.999f)return false;
+ }
+ for(const auto& target:targets)
+  if(!world->MoveKinematic(target.track->body,Platform::Add(target.track->base,target.delta),target.track->rotation,dt))return false;
+ if(!world->Step(dt))return false;
+ for(const auto& target:targets){target.track->delta=target.delta;target.track->phase=target.phase;}
+ ++s.platformTicks;
+ if(s.navigationMode==PlayWalk)s.player.positionCm=Platform::Add(s.player.positionCm,carry);
+ if(s.navigationMode!=PlayNoClip&&world->CapsuleOverlaps(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return false;
+ return true;
+}
+}
+
 extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStart(void* handle,const float* start,const float* delta,PhysicsPlayState* out) noexcept {
  try {
   auto* s=static_cast<State*>(handle);
@@ -231,6 +321,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
      !std::isfinite(vx)||!std::isfinite(vy)||!std::isfinite(dt)||
      dt<=0||dt>0.1f||std::hypot(vx,vy)>1000.0f||s->navigationMode!=PlayWalk)return 0;
   const auto* world=(s->labFacade?s->labFacade:s->facade)->GetReadyWorld();if(!world)return 0;
+  if(!advancePlatforms(*s,dt)){s->playing=false;return 0;}
   const auto& profile=s->playProfile;
   GroundCharacterController controller(*world,profile);
   const auto result=controller.SimulateVelocity(s->player,{vx,vy,0},dt);
@@ -263,7 +354,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStepEx(void* handle,fl
   auto* facade=s->labFacade?s->labFacade.get():s->facade.get();
   const auto* world=facade?facade->GetReadyWorld():nullptr;
   std::uint32_t flags=0;
-  if(!world||!Navigation::Step(*world,s->playProfile,s->player,s->navigationMode,{vx,vy,vz},dt,flags))return 0;
+  if(!world||!advancePlatforms(*s,dt)||!Navigation::Step(*world,s->playProfile,s->player,s->navigationMode,{vx,vy,vz},dt,flags)){s->playing=false;return 0;}
   playOutput(s->player,s->playProfile,flags,*out);return 1;
  }catch(...){return 0;}
 }
@@ -288,7 +379,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
 #else
  try{
   auto* s=static_cast<State*>(handle);
-  if(!AmphyEditorBridgeLiveReady(handle)||!requests||!count||count>4096)
+  if(!AmphyEditorBridgeLiveReady(handle)||!s->platforms.empty()||!requests||!count||count>4096)
    throw std::runtime_error("Live edit needs a verified indexed scene and no collision lab");
   auto& idx=s->liveIndex;
   std::map<std::uint32_t,const A::Instance*> instances;
@@ -356,7 +447,7 @@ int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
   if(source.assets.size()!=1||source.instances.size()!=1||source.instances[0].assetId!=source.assets[0].id||!identity(source.instances[0].transform))
    throw std::runtime_error("Expected a single reusable asset with identity instance");
   const std::string key=A::HashHex(info.sceneHash);
-  if(state->labFacade)throw std::runtime_error("Stop collision lab before editing map");
+  if(state->labFacade||!state->platforms.empty())throw std::runtime_error("Clear moving platforms/collision lab before editing map");
 #ifndef AMPHY_EDITOR_LIVE_INSTANCES
   auto candidate=state->scene;
 #endif
@@ -433,6 +524,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeSetLab(void* handle,const 
  try{
   auto* state=static_cast<State*>(handle);
   if(!state||state->owner!=std::this_thread::get_id())throw std::runtime_error("Invalid lab request");
+  if(!state->platforms.empty())throw std::runtime_error("Clear moving platforms before collision lab");
   if(count==0){state->playing=false;state->labFacade.reset();return 1;}
   if(!boxes||count>128||state->scene.cells.empty())throw std::runtime_error("Lab requires 1..128 boxes and a current map");
   auto candidate=state->scene;

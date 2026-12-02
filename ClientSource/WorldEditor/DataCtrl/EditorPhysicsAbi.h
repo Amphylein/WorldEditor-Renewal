@@ -37,6 +37,16 @@ enum PlayNavigationMode : std::uint32_t { PlayWalk=0, PlayFly=1, PlayNoClip=2 };
 constexpr float PlayNavigationMaxSpeed=10000.0f;
 using BridgePlayModeFn=int(*)(void*,std::uint32_t,PhysicsPlayState*);
 using BridgePlayStepExFn=int(*)(void*,float,float,float,float,PhysicsPlayState*);
+// Additive platform ABI: keys are [seconds,dx,dy,dz].
+struct PhysicsPlatformDesc {
+    std::uint32_t bone,clip,staticTriangles,movingTriangles,collisionFlags,keyCount;
+    float duration;
+    float position[3],rotation[4];
+};
+static_assert(sizeof(PhysicsPlatformDesc)==56);
+using BridgePlatformAddFn=int(*)(void*,const PhysicsPlatformDesc*,const char*,const float*,const void*,std::uint32_t,std::uint32_t*,char*,std::uint32_t);
+using BridgePlatformPhaseFn=int(*)(void*,std::uint32_t,float*);
+using BridgePlatformClearFn=int(*)(void*);
 using BridgeVersionFn=std::uint32_t(*)();
 using BridgeOpenFn=void*(*)(const wchar_t*,const char*,char*,std::uint32_t);
 using BridgeOpenVerifiedFn=void*(*)(const wchar_t*,const wchar_t*,char*,std::uint32_t);
