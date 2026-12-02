@@ -42,7 +42,7 @@ const edits=[
   {
     "path": "ModernUI/ModernUI.cpp",
     "old": "        ImGui::DockBuilderDockWindow(\"Build and diagnostics\",bottom);",
-    "new": "        ImGui::DockBuilderDockWindow(\"Build and diagnostics\",bottom);\n        ImGui::DockBuilderDockWindow(\"Object transforms\",right);\n        ImGui::DockBuilderDockWindow(\"Asset preview\",bottom);\n        if(workspacePreset==1)ImGui::DockBuilderDockWindow(\"Terrain tools\",right);\n        if(workspacePreset==2)ImGui::DockBuilderDockWindow(\"Environment\",right);"
+    "new": "        ImGui::DockBuilderDockWindow(\"Build and diagnostics\",bottom);\n        ImGui::DockBuilderDockWindow(\"Object transforms\",right);\n        ImGui::DockBuilderDockWindow(\"Asset Preview\",bottom);\n        if(workspacePreset==1)ImGui::DockBuilderDockWindow(\"Terrain tools\",right);\n        if(workspacePreset==2)ImGui::DockBuilderDockWindow(\"Environment editor\",right);"
   },
   {
     "path": "ModernUI/ModernUI.cpp",
@@ -51,8 +51,8 @@ const edits=[
   },
   {
     "path": "ModernUI/ModernUI.cpp",
-    "old": "        ImGui::TextDisabled(\"Select a property to arm the existing placement cursor\");",
-    "new": "        workspaceAssetControls(ready&&inMap&&scene&&!scene->PlaytestPreparing(),assets);"
+    "old": "        ImGui::TextDisabled(\"Catalogue highlight is preview only; armed CRC is the active cursor.\");",
+    "new": "        ImGui::TextDisabled(\"Catalogue highlight is preview only; armed CRC is the active cursor.\");\n        workspaceAssetControls(ready&&inMap&&scene&&!scene->PlaytestPreparing(),assets);"
   },
   {
     "path": "ModernUI/ModernUI.cpp",
@@ -102,7 +102,7 @@ const edits=[
   {
     "path": "MainFrm.cpp",
     "old": "        // Copy values before cancelling gestures or changing editor modes.",
-    "new": "        // Build the complete set before altering selection. The limit keeps\n        // the existing inspector and undo pipeline within its selection bound.\n        std::vector<std::pair<CAreaAccessor*,DWORD>> same;\n        if(r.sameModel){\n            std::vector<CAreaAccessor*> seen;\n            for(BYTE slot=0;slot<9;++slot){\n                CAreaAccessor* area=nullptr;if(!map->GetArea(slot,&area)||!area||std::find(seen.begin(),seen.end(),area)!=seen.end())continue;\n                seen.push_back(area);\n                for(DWORD i=0;i<area->GetObjectDataCount();++i){\n                    const CArea::TObjectData* item=nullptr;\n                    if(!area->GetObjectDataPointer(i,&item)||!item)continue;\n                    if(item->dwCRC==r.crc){\n                        if(same.size()>=512){SetSceneObjectResult(\"More than 512 loaded instances; selection refused.\");return;}\n                        same.emplace_back(area,i);\n                    }\n                }\n            }\n        }\n        if(r.extend&&!target->IsSelectedObject(r.index)&&map->GetSelectedObjectCount()>=4096){\n            SetSceneObjectResult(\"Selection limit reached.\");return;\n        }\n        // Copy values before cancelling gestures or changing editor modes."
+    "new": "        // Build the complete set before altering selection. The limit keeps\n        // the existing inspector and undo pipeline within its selection bound.\n        std::vector<std::pair<CAreaAccessor*,DWORD>> same;\n        if(r.sameModel){\n            std::vector<CAreaAccessor*> seen;\n            for(BYTE slot=0;slot<9;++slot){\n                CAreaAccessor* area=nullptr;if(!map->GetArea(slot,&area)||!area||std::find(seen.begin(),seen.end(),area)!=seen.end())continue;\n                seen.push_back(area);\n                for(DWORD i=0;i<area->GetObjectDataCount();++i){\n                    const CArea::TObjectData* item=nullptr;\n                    if(!area->GetObjectDataPointer(i,&item)||!item)continue;\n                    if(item->dwCRC==r.crc){\n                        if(same.size()>=512){SetSceneObjectResult(\"More than 512 loaded instances; selection refused.\");return;}\n                        same.emplace_back(area,i);\n                    }\n                }\n            }\n        }\n        if(r.extend&&!target->IsSelectedObject(r.index)){\n            size_t selectedCount=0;std::vector<CAreaAccessor*> seen;\n            for(BYTE slot=0;slot<9;++slot){\n                CAreaAccessor* area=nullptr;\n                if(!map->GetArea(slot,&area)||!area||std::find(seen.begin(),seen.end(),area)!=seen.end())continue;\n                seen.push_back(area);selectedCount+=area->GetSelectedObjectCount();\n            }\n            if(selectedCount>=4096){SetSceneObjectResult(\"Selection limit reached.\");return;}\n        }\n        // Copy values before cancelling gestures or changing editor modes."
   },
   {
     "path": "MainFrm.cpp",

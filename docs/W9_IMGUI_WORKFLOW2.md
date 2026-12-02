@@ -30,3 +30,5 @@ acceptance required. No physics DLL changes. Install once:
     node .\tools\install-imgui-workflow2.js "$AC"
 
 Then compile using build-staged-editor.ps1 -Install -Launch.
+
+The initial 501851a source candidate was superseded before native acceptance: the workflow installer now anchors the existing modern-input armed-cursor label, uses actual panel names, and counts selection across all loaded sectors. Use the current branch version once.
