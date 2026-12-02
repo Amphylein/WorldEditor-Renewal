@@ -1,0 +1,33 @@
+# W9 — Scene object explorer
+
+Scene hierarchy now lists placed instances in all nine loaded area slots,
+not just model CRCs. IDs are sector X:Y / zero-based object data index.
+Two objects with the same CRC have different IDs. IDs are session/structure
+addresses, not permanent serialized GUIDs: insertion, deletion, reload or
+undo may renumber them. Search instance ID, property path or CRC.
+Single click selects the exact existing object and opens Object transforms
+without stealing hierarchy focus; double click also centers the existing
+camera on its authored origin (preserving angle, distance 180..900 cm).
+The normal object selection, gizmo, undo/redo, collision invalidation and
+Save Map path remain authoritative. No duplicate geometry or new map format.
+
+Optional viewport ID labels project authored origins in the central dock,
+including occluded objects; labels are noninteractive and can overlap.
+Up to 2,500 nonselected on-screen labels plus selected ones, 100,000
+loaded rows. Full-map unloaded sectors are not listed or edited. Labels
+are disabled by default; no label collection when hierarchy is closed
+and labels off. A request copies map generation, name, sector, count,
+index, CRC and transform; stale or invalid records are refused before
+selection. No borrowed pointers in queued requests. In playtest use
+Object Correction mode first. No physics DLL changes.
+
+    node --test .\tools\imgui-object-explorer.test.js
+    node .\tools\install-imgui-object-explorer.js "$AC" --check
+    node .\tools\install-imgui-object-explorer.js "$AC"
+    powershell -ExecutionPolicy Bypass -File .\tools\build-staged-editor.ps1 -Install -Launch
+
+Native acceptance: place two identical GR2 props in same and different
+sectors; show IDs, filter and select either, double click, edit Z and
+rotation, undo/redo, save/reload; verify only chosen instance changed.
+Check stale request on deletion, sector change and map reload. Windows
+build and GUI acceptance pending.
