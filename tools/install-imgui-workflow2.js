@@ -121,8 +121,8 @@ const edits=[
   },
   {
     "path": "ModernUI/ObjectTransforms.h",
-    "old": "    if(!bounded(r.height,5000)||!bounded(r.yaw,360)||!bounded(r.pitch,360)||!bounded(r.roll,360)){",
-    "new": "    if(!bounded(r.dx,5000)||!bounded(r.dy,5000)||!bounded(r.height,5000)||!bounded(r.yaw,360)||!bounded(r.pitch,360)||!bounded(r.roll,360)){"
+    "old": "    if(!bounded(r.height,CCursorRenderer::HeightOffsetLimitCm)){",
+    "new": "    if(!bounded(r.dx,5000)||!bounded(r.dy,5000)){\n        reject(\"XY change must be within +/-5000 cm\");return;\n    }\n    if(!bounded(r.height,CCursorRenderer::HeightOffsetLimitCm)){"
   },
   {
     "path": "ModernUI/ObjectTransforms.h",
@@ -146,8 +146,8 @@ const edits=[
   },
   {
     "path": "ModernUI/ModernUI.cpp",
-    "old": "            ImGui::InputFloat(single?\"Target Z (cm)\":\"Move Z (cm)\",&values[0],10,100,\"%.2f\");",
-    "new": "            ImGui::InputFloat(\"Move X (cm)\",&moveX,1,100,\"%.2f\");\n            ImGui::InputFloat(\"Move Y (cm)\",&moveY,1,100,\"%.2f\");\n            ImGui::InputFloat(single?\"Target Z (cm)\":\"Move Z (cm)\",&values[0],10,100,\"%.2f\");"
+    "old": "            if(single)ImGui::Text(\"Current model pivot Z: %.2f cm\",t[2]+t[3]);",
+    "new": "            ImGui::InputFloat(\"Move X (cm)\",&moveX,1,100,\"%.2f\");\n            ImGui::InputFloat(\"Move Y (cm)\",&moveY,1,100,\"%.2f\");\n            if(single)ImGui::Text(\"Current model pivot Z: %.2f cm\",t[2]+t[3]);"
   },
   {
     "path": "ModernUI/ModernUI.cpp",

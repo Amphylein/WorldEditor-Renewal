@@ -32,3 +32,23 @@ acceptance required. No physics DLL changes. Install once:
 Then compile using build-staged-editor.ps1 -Install -Launch.
 
 The initial 501851a source candidate was superseded before native acceptance: the workflow installer now anchors the existing modern-input armed-cursor label, uses actual panel names, and counts selection across all loaded sectors. Use the current branch version once.
+
+## Consolidated installation after accepted Object Explorer
+
+The initial workflow2 stage is corrected for the already installed signed
+height range (±100000 cm), live collision synchronization, modern-input
+armed cursor label, and actual dock panel names. Do not run individual
+stages if using the bundle. This is one preflight across all three stages
+and one verified backup, not a native build or all-feature completion.
+
+    node --test .\tools\imgui-workflow2.test.js .\tools\imgui-workflow2-gallery.test.js .\tools\imgui-workflow2-selection.test.js .\tools\imgui-workflow2-bundle.test.js
+    node .\tools\install-imgui-workflow2-bundle.js "$AC" --check
+    node .\tools\install-imgui-workflow2-bundle.js "$AC"
+    powershell -ExecutionPolicy Bypass -File .\tools\build-staged-editor.ps1 -Install -Launch
+
+The bundle intentionally refuses partial or repeated workflow installs;
+use the printed backup to recover a prior stage before retrying.
+Permanent object IDs, full-map index, folders/groups, visibility/locking,
+duplication/prefabs, cross-sector transactions, local/group-pivot transforms,
+scale, surface snapping, drag/drop, textured thumbnails, animation and
+full MFC replacement remain open. No new physics DLL required.
