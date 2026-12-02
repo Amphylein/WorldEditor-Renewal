@@ -31,3 +31,13 @@ test('read-only projection and real selection, transform tool reuse',()=>{
  assert.match(code,/rows.size\(\)>=100000/);
  assert.match(code,/SetViewParams\(target\+offset,target/);
 });
+
+test('dense map snapshot and filter are cached; request still validated',()=>{
+ const code=stage.edits.map(e=>e.new).join('\n');
+ assert.match(code,/snapshot.nextRefresh=now\+\.25/);
+ assert.match(code,/snapshot.generation!=generation\|\|snapshot.sectors!=sectors/);
+ assert.match(code,/!snapshot.filterValid\|\|snapshot.filter!=sceneSearch/);
+ assert.match(code,/sceneObjectRefresh=true;\n    if\(selected\)/);
+ assert.match(code,/queueSceneObject\(\*selectedRow,true\)/);
+ assert.match(code,/!=r.transform/);
+});

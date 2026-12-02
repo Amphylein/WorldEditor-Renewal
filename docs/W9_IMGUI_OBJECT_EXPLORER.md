@@ -31,3 +31,5 @@ sectors; show IDs, filter and select either, double click, edit Z and
 rotation, undo/redo, save/reload; verify only chosen instance changed.
 Check stale request on deletion, sector change and map reload. Windows
 build and GUI acceptance pending.
+
+Dense imports reuse a value snapshot for up to 250 ms, refreshed immediately on generation/loaded-sector changes or an explorer selection result. Search results are cached with the snapshot and query. The selected ID and a Focus selected object shortcut are also shown in the transform panel. Native selection revalidates the live record even if the snapshot has not refreshed yet. The initial 2136d50 installer was superseded before native acceptance; install the current branch version once.
