@@ -197,3 +197,44 @@ Der Fork enthält eine GPLv3-Lizenzdatei. Die Herkunft und Rechte des
 zugrundeliegenden Editors und der beigefügten DLLs müssen unabhängig geprüft
 werden. Keine Veröffentlichung kombinierter privater Client-Binaries oder
 privater Quellen ohne geklärte Nutzungs-/Lizenzbedingungen.
+
+## Experimental WoW terrain splats (read-only)
+
+The shared DX9 terrain library now accepts the WSB1 bound WSPL sidecar
+from wow.export's existing-bundle installer. Native synchronous and
+streaming loaders use the same validated alpha planes and existing GPU
+upload path. The current editor overlay is patched in place (with backups)
+without restaging or modifying physics. Close the editor and debugger.
+
+~~~powershell
+$AC = "$env:USERPROFILE\Desktop\AC_work-editor-test"
+node --test tools/wow-terrain-splats.test.js
+node tools/install-wow-terrain-splats.js "$AC" --check
+node tools/install-wow-terrain-splats.js "$AC"
+powershell -ExecutionPolicy Bypass -File .\tools\build-staged-editor.ps1 -AC "$AC" -ExeName WorldEditor_WowTerrain_x64.exe -Install -Launch
+~~~
+
+Use the exporter tool `metin2-install-terrain-splats.cjs BUNDLE MAP YMIR_ROOT`
+first. No new GR2, collision, physics DLL or object exports are required.
+The client source version is on a dedicated AC_work feature branch based on
+feature/advanced-3d-physics, not main. The installer applies the same
+source patch to the user's staged checkout; no separate AC_work branch
+switch is needed to test the editor. It refuses incompatible anchors.
+
+The initial version protects imported texture painting/reset and ImGui
+palette edits using the map's read-only marker and loaded sidecars. Do not
+edit/reorder the TextureSet with external or legacy tools. Ordinary
+height/object/physics editing is unchanged. For A/B testing, close the
+editor and move wow-splat-bound.bin files and wow-splat-readonly.txt out of
+the map (retain a backup), then reopen. The legacy tile.raw is unchanged.
+The native loader checks tile bytes, texture order, sector, bounds and
+opaque coverage; invalid or missing sidecars use the legacy path. Check
+client/editor log for "WoW splat: loaded" or fallback diagnostics.
+Existing DX9 alpha filtering/mips and render budgets remain; no exact WoW
+height blend, vertex color or layer painting yet.
+
+Portable C++ parser test passed with Linux GCC + ASan/UBSan (exact header
+Git blob a334942ed387098c60d4f85fe33e38740739f9c0). Editor patch anchors
+were checked against the actual repository source and ImGui handler patch.
+Full Windows MFC/DX9 compilation, runtime rendering and client pack testing
+are pending; this is a build candidate, not an accepted native release.
