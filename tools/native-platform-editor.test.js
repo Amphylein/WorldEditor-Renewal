@@ -19,3 +19,5 @@ test('native metadata and physics-owned phase, no retained render pointer',()=>{
  assert.match(code,/if\(!m_nativePlatforms.empty\(\)\)m_playDisplay=m_playState/);
  assert.doesNotMatch(stage.edits.find(e=>e.new.includes('struct NativePlatformBinding')).new,/CGraphicThingInstance\s*\*/);
 });
+
+test('visual is deformed after exact phase sample',()=>{assert.match(stage.edits.map(e=>e.new).join('\n'),/visual\.DeformAll\(\)/);});

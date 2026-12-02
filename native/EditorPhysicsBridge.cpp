@@ -232,6 +232,27 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformAdd(void* handle,c
   if(!Navigation::InBounds(t.base)||!Platform::Unit(t.rotation))throw std::runtime_error("Invalid platform placement");
   A::Scene source;std::string error;
   if(!A::Read(std::span(static_cast<const std::byte*>(bytes),size),source,nullptr,&error,Limits()))throw std::runtime_error(error);
+  // A platform must not coexist with a stale static copy of its moving
+  // triangles. Require one compiled shaft instance at the exact placement.
+  if(t.info.HasStationaryCollision()){
+   unsigned matches=0;
+   const float pose[]={t.base.x,t.base.y,t.base.z,t.rotation.x,t.rotation.y,t.rotation.z,t.rotation.w};
+   for(const auto& instance:s->scene.instances){
+    const auto& tr=instance.transform;
+    const float candidate[]={tr.translationCm.x,tr.translationCm.y,tr.translationCm.z,
+      tr.rotation.x,tr.rotation.y,tr.rotation.z,tr.rotation.w};
+    if(!SameLivePose(candidate,pose))continue;
+    const auto asset=std::find_if(s->scene.assets.begin(),s->scene.assets.end(),[&](const auto& a){return a.id==instance.assetId;});
+    if(asset==s->scene.assets.end())continue;
+    size_t triangles=0;bool meshOnly=!asset->shapes.empty();
+    for(const auto& shape:asset->shapes){
+     if(shape.kind!=A::ShapeKind::TriangleMesh){meshOnly=false;break;}
+     triangles+=shape.indices.size()/3;
+    }
+    if(meshOnly&&triangles==desc->staticTriangles)++matches;
+   }
+   if(matches!=1)throw std::runtime_error("Compiled shaft does not uniquely match stationary triangle count; recompile with split sidecars");
+  }
   auto vertices=Platform::ConvexVertices(source,desc->movingTriangles);
   auto* world=s->facade->GetEditorKinematicWorld();if(!world)throw std::runtime_error("No ready physics world");
   if(s->nextPlatform==0xffffffffu)throw std::runtime_error("Platform ID exhausted");
