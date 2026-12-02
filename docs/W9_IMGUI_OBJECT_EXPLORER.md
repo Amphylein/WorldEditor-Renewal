@@ -33,3 +33,7 @@ Check stale request on deletion, sector change and map reload. Windows
 build and GUI acceptance pending.
 
 Dense imports reuse a value snapshot for up to 250 ms, refreshed immediately on generation/loaded-sector changes or an explorer selection result. Search results are cached with the snapshot and query. The selected ID and a Focus selected object shortcut are also shown in the transform panel. Native selection revalidates the live record even if the snapshot has not refreshed yet. The initial 2136d50 installer was superseded before native acceptance; install the current branch version once.
+
+## Windows macro compile fix
+
+The Windows SDK function-like `max` macro expands a local direct initializer named `max(...)`. Use `clipMin` and `clipMax` instead. For already installed explorer run `node .\tools\fix-object-explorer-winmacros.js "$AC" --check` then the same command without `--check`. This only changes the ID overlay, with backup. Fresh installations include the correction. Do not rerun the full installer on the broken installed version before the repair. Native MSVC build pending.

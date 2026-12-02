@@ -41,3 +41,28 @@ test('dense map snapshot and filter are cached; request still validated',()=>{
  assert.match(code,/queueSceneObject\(\*selectedRow,true\)/);
  assert.match(code,/!=r.transform/);
 });
+
+test('object explorer avoids Windows min/max macro names',()=>{
+ const code=stage.edits.find(e=>e.new.includes('void drawSceneObjectIds')).new;
+ assert.match(code,/const ImVec2 clipMin=central->Pos;/);
+ assert.match(code,/const ImVec2 clipMax\(/);
+ assert.match(code,/PushClipRect\(clipMin,clipMax,true\)/);
+ assert.match(code,/p.x>clipMax.x/);
+ assert.doesNotMatch(code,/\b(?:min|max)\s*\(/);
+});
+test('existing installed overlay is repaired to current installer output',()=>{
+ const fix=require('./fix-object-explorer-winmacros');
+ const key='ModernUI/ModernUI.cpp';
+ const expected=stage.edits.find(e=>e.new.includes('void drawSceneObjectIds')).new;
+ let old=expected;
+ for(const e of fix.edits)old=old.replace(e.new,e.old);
+ assert.notEqual(old,expected);
+ for(const style of ['LF','CRLF','diagnostics']){
+  let input=old,want=expected;
+  if(style==='CRLF'){input=input.replace(/\n/g,'\r\n');want=want.replace(/\n/g,'\r\n');}
+  if(style==='diagnostics'){input=wrap(input);want=wrap(want);}
+  const out=fix.patchFiles({[key]:input});
+  assert.equal(out[key],want);
+  assert.deepEqual(fix.patchFiles(out),out);
+ }
+});
