@@ -79,6 +79,26 @@ public:
         if(fn(m_handle,boxes,count,diagnostic,sizeof(diagnostic))!=1){error=diagnostic;return false;}
         return true;
     }
+    bool PlatformAvailable() const noexcept {
+        return Ready()&&m_module&&GetProcAddress(m_module,"AmphyEditorBridgePlatformAdd")&&
+            GetProcAddress(m_module,"AmphyEditorBridgePlatformPhase")&&GetProcAddress(m_module,"AmphyEditorBridgePlatformClear");
+    }
+    bool PlatformAdd(const PhysicsPlatformDesc& desc,const char* clip,const float* keys,
+        const void* bytes,std::uint32_t size,std::uint32_t& id,std::string& error) const {
+        if(!PlatformAvailable()){error="Install platform-enabled DLL";return false;}
+        auto fn=reinterpret_cast<BridgePlatformAddFn>(GetProcAddress(m_module,"AmphyEditorBridgePlatformAdd"));
+        char diagnostic[1024]{};
+        if(fn(m_handle,&desc,clip,keys,bytes,size,&id,diagnostic,sizeof(diagnostic))!=1){error=diagnostic;return false;}
+        return true;
+    }
+    bool PlatformPhase(std::uint32_t id,float& phase) const noexcept {
+        auto fn=m_module?reinterpret_cast<BridgePlatformPhaseFn>(GetProcAddress(m_module,"AmphyEditorBridgePlatformPhase")):nullptr;
+        return Ready()&&fn&&fn(m_handle,id,&phase)==1;
+    }
+    bool PlatformClear() const noexcept {
+        auto fn=m_module?reinterpret_cast<BridgePlatformClearFn>(GetProcAddress(m_module,"AmphyEditorBridgePlatformClear")):nullptr;
+        return Ready()&&fn&&fn(m_handle)==1;
+    }
     bool Ready() const noexcept { return m_handle!=nullptr; }
     bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
     bool GroundProbe(PhysicsGroundProbe& result) const noexcept {
