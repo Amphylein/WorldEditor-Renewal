@@ -20,6 +20,7 @@ struct Draft {
     std::string map;
     int mapIndex=9001, id=1, kind=0;
     unsigned propertyCrc=0;
+    std::string modelResource; // optional explicit local GR2 resource path, forward slashes
     // The model is a separate preview resource, not a placed static object.
     Point visualOffsetCm{0,0,0};
     float visualYaw=0,visualScale=1;
@@ -50,6 +51,15 @@ inline const char* Kind(int k){
     static constexpr const char* names[]={"airship","ship","elevator","platform","flight"};
     return k>=0&&k<5?names[k]:nullptr;
 }
+inline bool ValidModelResource(const std::string& p){
+    if(p.empty())return true;
+    if(p.size()>511||p.size()<5||p.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-. /:")!=std::string::npos||
+       p.find("..")!=std::string::npos||p.rfind("//",0)==0)return false;
+    const auto suffix=p.substr(p.size()-4);
+    if(suffix!=".gr2"&&suffix!=".GR2")return false;
+    const auto colon=p.find(':');
+    return colon==std::string::npos||(colon==1&&p.size()>3&&p[2]=='/'&&p.find(':',2)==std::string::npos);
+}
 inline bool Validate(const Draft& d,std::string& error){
     error.clear();
     if(!PlainMap(d.map)||d.id<=0||d.mapIndex<=0||!Kind(d.kind)||
@@ -61,6 +71,7 @@ inline bool Validate(const Draft& d,std::string& error){
        d.halfExtentsCm[2]<5||d.halfExtentsCm[0]>5000||d.halfExtentsCm[1]>5000||d.halfExtentsCm[2]>500){
         error="Invalid test deck half extents (X/Y 60-5000, Z 5-500 cm).";return false;
     }
+    if(!ValidModelResource(d.modelResource)){error="Invalid GR2 resource path (use local ASCII path).";return false;}
     if(!Finite(d.visualOffsetCm)||!std::isfinite(d.visualYaw)||std::abs(d.visualYaw)>360.f||
        !std::isfinite(d.visualScale)||d.visualScale<.01f||d.visualScale>100.f){
         error="Invalid visual transform.";return false;
@@ -125,6 +136,7 @@ inline bool Json(const Draft& d,std::string& output,std::string& error){
     s<<"{\n  \"schemaVersion\": 2,\n  \"draftOnly\": true,\n  \"mapName\": \""<<d.map
      <<"\",\n  \"mapIndex\": "<<d.mapIndex<<",\n  \"transportId\": "<<d.id
      <<",\n  \"kind\": \""<<Kind(d.kind)<<"\",\n  \"propertyCrc\": "<<d.propertyCrc
+     <<",\n  \"modelResource\": \""<<d.modelResource<<"\""
      <<",\n  \"visualOffsetCm\": ["<<d.visualOffsetCm[0]<<", "<<d.visualOffsetCm[1]<<", "<<d.visualOffsetCm[2]<<"]"
      <<",\n  \"visualYaw\": "<<d.visualYaw<<",\n  \"visualScale\": "<<d.visualScale
      <<",\n  \"clips\": ["<<d.clips[0]<<", "<<d.clips[1]<<", "<<d.clips[2]<<", "<<d.clips[3]<<", "<<d.clips[4]<<"]"
@@ -235,7 +247,7 @@ inline bool ReadJson(std::string_view json,const std::string& expectedMap,Draft&
        !r.Next("kind")||!r.String(kind)||
        !r.Next("propertyCrc")||!r.Unsigned(d.propertyCrc))
         return fail("Unsupported draft format, version or map. Use the original exported field order.");
-    if(version==2&&(!r.Next("visualOffsetCm")||!r.Vec(d.visualOffsetCm)||
+    if(version==2&&(!r.Next("modelResource")||!r.String(d.modelResource)||!r.Next("visualOffsetCm")||!r.Vec(d.visualOffsetCm)||
        !r.Next("visualYaw")||!r.Float(d.visualYaw)||!r.Next("visualScale")||!r.Float(d.visualScale)||
        !r.Next("clips")||!r.Clips(d.clips)))return fail("Invalid visual or embedded clip configuration.");
     if(!r.Next("units")||!r.String(units)||units!="cm"||
