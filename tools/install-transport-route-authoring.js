@@ -169,12 +169,13 @@ const draftRender=String.raw`
                     }
                 }else if(d.visible)mark(center,160.f);
             }
+            SetDiffuseColor(1.f,1.f,1.f,1.f);
         }
     }
 `;
 const edits=[
  {path:'ModernUI/ModernUI.cpp',old:'#include "ModernUI.h"',new:'#include "ModernUI.h"\n#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/SafeFileOutput.h"\n#include <fstream>'},
- {path:'ModernUI/ModernUI.cpp',old:'    panelRects.clear();\n',new:'    panelRects.clear();\n'+draftUi.replace('out(std::filesystem::path(filename));','out{std::filesystem::path(filename)};').replaceAll('\\0','\\0')},
+ {path:'ModernUI/ModernUI.cpp',old:'    layout();\n',new:'    layout();\n'+draftUi.replace('out(std::filesystem::path(filename));','out{std::filesystem::path(filename)};')},
  {path:'Scene/SceneMap.cpp',old:'#include "StdAfx.h"',new:'#include "StdAfx.h"\n#include "../DataCtrl/TransportRouteDraft.h"'},
  {path:'Scene/SceneMap.cpp',old:'\tSetColorOperation();\n\tif(m_playActive)RenderPlaytest();',new:'\tSetColorOperation();\n'+draftRender+'\tif(m_playActive)RenderPlaytest();'}
 ];
