@@ -21,6 +21,29 @@ const draftUi=String.raw`
                 if(draft.physical)ImGui::TextWrapped("Prototype: use clear route, <=1200 cm/s. Spawn at first XYZ + half-height Z; no native elevator in loaded sectors.");
                 ImGui::InputInt("Map index",&draft.mapIndex);
                 ImGui::InputInt("Transport ID",&draft.id);
+                ImGui::BeginDisabled(draft.id<=0||!PlainMap(mapName));
+                if(ImGui::Button("Load saved draft ID")){
+                    const auto filename=mapName+"/transport-"+std::to_string(draft.id)+".draft.json";
+                    const DWORD dirAttr=GetFileAttributesA(mapName.c_str());
+                    const DWORD attr=GetFileAttributesA(filename.c_str());
+                    if(dirAttr==INVALID_FILE_ATTRIBUTES||!(dirAttr&FILE_ATTRIBUTE_DIRECTORY)||(dirAttr&FILE_ATTRIBUTE_REPARSE_POINT)||
+                       attr==INVALID_FILE_ATTRIBUTES||(attr&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
+                        transportStatus="Saved draft not found or linked path refused.";
+                    else{
+                        std::ifstream input(filename,std::ios::binary);
+                        std::string json(262145,'\0');
+                        input.read(json.data(),static_cast<std::streamsize>(json.size()));
+                        const auto length=input.gcount();
+                        if(input.bad()||length<=0||length>262144)transportStatus="Draft read failed or exceeds size limit.";
+                        else{
+                            json.resize(static_cast<size_t>(length));Draft next;std::string error;
+                            if(!ReadJson(json,mapName,next,error))transportStatus=error;
+                            else if(next.id!=draft.id)transportStatus="Draft ID does not match filename.";
+                            else{draft=std::move(next);transportStatus="Draft loaded. Enable physical deck explicitly to test.";}
+                        }
+                    }
+                }
+                ImGui::EndDisabled();
                 ImGui::InputScalar("Model property CRC",ImGuiDataType_U32,&draft.propertyCrc,nullptr,nullptr,"%08X",ImGuiInputTextFlags_CharsHexadecimal);
                 ImGui::Combo("Type",&draft.kind,"Airship\0Ship\0Elevator\0Platform\0Flight\0");
                 bool changed=ImGui::DragFloat("Speed (cm/s)",&draft.speed,10.f,1.f,100000.f,"%.1f",ImGuiSliderFlags_AlwaysClamp);
@@ -150,7 +173,7 @@ const draftRender=String.raw`
     }
 `;
 const edits=[
- {path:'ModernUI/ModernUI.cpp',old:'#include "ModernUI.h"',new:'#include "ModernUI.h"\n#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/SafeFileOutput.h"'},
+ {path:'ModernUI/ModernUI.cpp',old:'#include "ModernUI.h"',new:'#include "ModernUI.h"\n#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/SafeFileOutput.h"\n#include <fstream>'},
  {path:'ModernUI/ModernUI.cpp',old:'    panelRects.clear();\n',new:'    panelRects.clear();\n'+draftUi.replace('out(std::filesystem::path(filename));','out{std::filesystem::path(filename)};').replaceAll('\\0','\\0')},
  {path:'Scene/SceneMap.cpp',old:'#include "StdAfx.h"',new:'#include "StdAfx.h"\n#include "../DataCtrl/TransportRouteDraft.h"'},
  {path:'Scene/SceneMap.cpp',old:'\tSetColorOperation();\n\tif(m_playActive)RenderPlaytest();',new:'\tSetColorOperation();\n'+draftRender+'\tif(m_playActive)RenderPlaytest();'}
