@@ -1,0 +1,494 @@
+{
+  "version": 1,
+  "ac": "27769f88333c06d62d3b6ffb4399a2ad27c3a813",
+  "we": "c6ae5f63568adfc1eaa538563caf6a91a7120abc",
+  "edits": [
+    {
+      "path": "M2PhysicsLib/CMakeLists.txt",
+      "old": "            WORKING_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/..\")\n    endif()\nendif()",
+      "neu": "            WORKING_DIRECTORY \"${CMAKE_CURRENT_SOURCE_DIR}/..\")\n    endif()\nendif()\n\nif(M2PHYSICS_BUILD_TESTS)\n    add_executable(ObjectScaleLiveTests tests/ObjectScaleLiveTests.cpp)\n    target_link_libraries(ObjectScaleLiveTests PRIVATE M2PhysicsLib)\n    if(MSVC)\n        set_property(TARGET ObjectScaleLiveTests PROPERTY MSVC_RUNTIME_LIBRARY \"MultiThreaded$<$<CONFIG:Debug>:Debug>\")\n    endif()\n    add_test(NAME ObjectScaleLiveTests COMMAND ObjectScaleLiveTests)\nendif()"
+    },
+    {
+      "path": "M2PhysicsLib/include/M2Physics/AmphyCol.h",
+      "old": "inline constexpr std::array<char, 8> Magic{'A', 'M', 'P', 'H',\n                                           'Y', 'C', 'O', 'L'};\ninline constexpr std::uint16_t VersionMajor = 1;\ninline constexpr std::uint16_t VersionMinor = 0;\ninline constexpr std::uint32_t EndianMarker = 0x01020304u;\n\nenum class ShapeKind : std::uint32_t {",
+      "neu": "inline constexpr std::array<char, 8> Magic{'A', 'M', 'P', 'H',\n                                           'Y', 'C', 'O', 'L'};\ninline constexpr std::uint16_t VersionMajor = 1;\n// Keep unscaled asset/map output at the original 1.0 version.\ninline constexpr std::uint16_t VersionMinor = 0;\ninline constexpr std::uint16_t ScaledVersionMinor = 1;\ninline constexpr bool SupportsVersion(std::uint16_t major, std::uint16_t minor) noexcept {\n  return major == VersionMajor && (minor == VersionMinor || minor == ScaledVersionMinor);\n}\ninline constexpr std::uint32_t EndianMarker = 0x01020304u;\n\nenum class ShapeKind : std::uint32_t {"
+    },
+    {
+      "path": "M2PhysicsLib/include/M2Physics/AmphyCol.h",
+      "old": "  std::uint32_t assetId = 0;\n  std::uint32_t cellId = 0;\n  Transform transform{};\n};\n\nstruct Cell {",
+      "neu": "  std::uint32_t assetId = 0;\n  std::uint32_t cellId = 0;\n  Transform transform{};\n  float uniformScale = 1.0f;\n};\n\nstruct Cell {"
+    },
+    {
+      "path": "M2PhysicsLib/include/M2Physics/PhysicsFacade.h",
+      "old": "#include <cstdint>\n#include <functional>\n#include <memory>\n#include <string>\n#include <vector>\n",
+      "neu": "#include <cstdint>\n#include <functional>\n#include <memory>\n#include <optional>\n#include <string>\n#include <vector>\n"
+    },
+    {
+      "path": "M2PhysicsLib/include/M2Physics/PhysicsFacade.h",
+      "old": "  std::uint32_t id=0;\n  bool remove=false;\n  AmphyCol::Transform transform{};\n};\nclass RuntimePhysicsFacade final : public IPhysicsQueries {\npublic:",
+      "neu": "  std::uint32_t id=0;\n  bool remove=false;\n  AmphyCol::Transform transform{};\n  // Absent means preserve the previous instance factor, not reset to 1.\n  std::optional<float> uniformScale;\n};\nclass RuntimePhysicsFacade final : public IPhysicsQueries {\npublic:"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "#include \"M2Physics/AmphyCol.h\"\n\n#include <algorithm>\n#include <bit>",
+      "neu": "#include \"M2Physics/AmphyCol.h\"\n#include \"M2Physics/InstanceScaling.h\"\n\n#include <algorithm>\n#include <bit>"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "      SetError(error, \"instance references missing asset or cell\");\n      return false;\n    }\n    if (!ValidTransform(instance.transform)) {\n      SetError(error, \"invalid instance transform\");\n      return false;\n    }",
+      "neu": "      SetError(error, \"instance references missing asset or cell\");\n      return false;\n    }\n    if (!ValidTransform(instance.transform) || !InstanceScaling::Valid(instance.uniformScale)) {\n      SetError(error, \"invalid instance transform\");\n      return false;\n    }"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "            [](const auto &a, const auto &b) { return a.id < b.id; });\n  std::sort(scene.cells.begin(), scene.cells.end(),\n            [](const auto &a, const auto &b) { return a.id < b.id; });\n  Writer payload;\n  payload.String(scene.name);\n  for (const auto &cell : scene.cells) {",
+      "neu": "            [](const auto &a, const auto &b) { return a.id < b.id; });\n  std::sort(scene.cells.begin(), scene.cells.end(),\n            [](const auto &a, const auto &b) { return a.id < b.id; });\n  const bool scaled = std::any_of(scene.instances.begin(), scene.instances.end(),\n      [](const Instance& i){ return i.uniformScale != 1.0f; });\n  Writer payload;\n  payload.String(scene.name);\n  for (const auto &cell : scene.cells) {"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "    payload.Number(instance.id);\n    payload.Number(instance.assetId);\n    payload.Number(instance.cellId);\n    payload.Number<std::uint32_t>(0);\n    WriteTransform(payload, instance.transform);\n  }\n  const auto hash = Sha256(payload.data);",
+      "neu": "    payload.Number(instance.id);\n    payload.Number(instance.assetId);\n    payload.Number(instance.cellId);\n    // In v1.1 the former reserved instance word stores an IEEE float.\n    if (scaled) payload.Number(instance.uniformScale);\n    else payload.Number<std::uint32_t>(0);\n    WriteTransform(payload, instance.transform);\n  }\n  const auto hash = Sha256(payload.data);"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "  Writer header;\n  header.Bytes(Magic.data(), Magic.size());\n  header.Number(VersionMajor);\n  header.Number(VersionMinor);\n  header.Number(EndianMarker);\n  header.Number(HeaderSize);\n  header.Number(fileSize);",
+      "neu": "  Writer header;\n  header.Bytes(Magic.data(), Magic.size());\n  header.Number(VersionMajor);\n  header.Number(scaled ? ScaledVersionMinor : VersionMinor);\n  header.Number(EndianMarker);\n  header.Number(HeaderSize);\n  header.Number(fileSize);"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "    SetError(error, \"invalid AMPHYCOL magic\");\n    return false;\n  }\n  if (major != VersionMajor || minor != VersionMinor) {\n    SetError(error, \"unsupported AMPHYCOL version\");\n    return false;\n  }",
+      "neu": "    SetError(error, \"invalid AMPHYCOL magic\");\n    return false;\n  }\n  if (!SupportsVersion(major, minor)) {\n    SetError(error, \"unsupported AMPHYCOL version\");\n    return false;\n  }"
+    },
+    {
+      "path": "M2PhysicsLib/src/AmphyCol.cpp",
+      "old": "    std::uint32_t reserved = 0;\n    if (!reader.Number(instance.id) || !reader.Number(instance.assetId) ||\n        !reader.Number(instance.cellId) || !reader.Number(reserved) ||\n        reserved || !ReadTransform(reader, instance.transform)) {\n      SetError(error, \"invalid instance record\");\n      return false;\n    }\n  }\n  if (reader.remaining() != 0 || readShapes != shapeCount ||\n      readVertices != vertexCount || readIndices != indexCount) {",
+      "neu": "    std::uint32_t reserved = 0;\n    if (!reader.Number(instance.id) || !reader.Number(instance.assetId) ||\n        !reader.Number(instance.cellId) || !reader.Number(reserved) ||\n        (minor == VersionMinor && reserved != 0) || !ReadTransform(reader, instance.transform)) {\n      SetError(error, \"invalid instance record\");\n      return false;\n    }\n    if (minor == ScaledVersionMinor) instance.uniformScale = std::bit_cast<float>(reserved);\n  }\n  if (reader.remaining() != 0 || readShapes != shapeCount ||\n      readVertices != vertexCount || readIndices != indexCount) {"
+    },
+    {
+      "path": "M2PhysicsLib/src/AuthoritativeTestMapRuntime.cpp",
+      "old": "#include \"M2Physics/AuthoritativeTestMapRuntime.h\"\n\n#include <algorithm>\n#include <utility>",
+      "neu": "#include \"M2Physics/AuthoritativeTestMapRuntime.h\"\n#include \"M2Physics/InstanceScaling.h\"\n\n#include <algorithm>\n#include <utility>"
+    },
+    {
+      "path": "M2PhysicsLib/src/AuthoritativeTestMapRuntime.cpp",
+      "old": "float RootOffset(const CharacterProfile &profile) noexcept {\n  return profile.cylinderHalfHeightCm + profile.radiusCm + profile.skinWidthCm;\n}\nQuaternion Multiply(const Quaternion &a, const Quaternion &b) noexcept {\n  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,\n          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,\n          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,\n          a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};\n}\nVec3 Rotate(const Quaternion &rotation, const Vec3 &value) noexcept {\n  const Quaternion vector{value.x, value.y, value.z, 0.0f};\n  const Quaternion inverse{-rotation.x, -rotation.y, -rotation.z, rotation.w};\n  const auto result = Multiply(Multiply(rotation, vector), inverse);\n  return {result.x, result.y, result.z};\n}\nVec3 ShapeCenter(const AmphyCol::Instance &instance,\n                 const AmphyCol::Shape &shape,\n                 const Vec3 &origin) noexcept {\n  const auto translated = Rotate(instance.transform.rotation,\n                                 shape.localTransform.translationCm);\n  return {origin.x + instance.transform.translationCm.x + translated.x,\n          origin.y + instance.transform.translationCm.y + translated.y,\n          origin.z + instance.transform.translationCm.z + translated.z};\n}\nfloat ShapeRadius(const AmphyCol::Shape &shape) noexcept {\n  if (shape.kind == AmphyCol::ShapeKind::Sphere)\n    return shape.dimensionsCm.x * 0.5f;",
+      "neu": "float RootOffset(const CharacterProfile &profile) noexcept {\n  return profile.cylinderHalfHeightCm + profile.radiusCm + profile.skinWidthCm;\n}\nfloat ShapeRadius(const AmphyCol::Shape &shape) noexcept {\n  if (shape.kind == AmphyCol::ShapeKind::Sphere)\n    return shape.dimensionsCm.x * 0.5f;"
+    },
+    {
+      "path": "M2PhysicsLib/src/AuthoritativeTestMapRuntime.cpp",
+      "old": "  }\n  const Vec3 half{shape.dimensionsCm.x * 0.5f,\n                  shape.dimensionsCm.y * 0.5f,\n                  shape.dimensionsCm.z * 0.5f};\n  return std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z);\n}\nbool ComputeTrustedBounds(const AmphyCol::Scene &scene, const Vec3 &origin,",
+      "neu": "  }\n  const Vec3 half{shape.dimensionsCm.x * 0.5f,\n                  shape.dimensionsCm.y * 0.5f,\n                  (std::max)(shape.dimensionsCm.z, 0.2f) * 0.5f};\n  return std::sqrt(half.x * half.x + half.y * half.y + half.z * half.z);\n}\nbool ComputeTrustedBounds(const AmphyCol::Scene &scene, const Vec3 &origin,"
+    },
+    {
+      "path": "M2PhysicsLib/src/AuthoritativeTestMapRuntime.cpp",
+      "old": "    if (asset == scene.assets.end())\n      return false;\n    for (const auto &shape : asset->shapes) {\n      const auto center = ShapeCenter(instance, shape, origin);\n      const float radius = ShapeRadius(shape);\n      if (!std::isfinite(radius) || radius < 0.0f)\n        return false;\n      minimum.x = (std::min)(minimum.x, center.x - radius);",
+      "neu": "    if (asset == scene.assets.end())\n      return false;\n    for (const auto &shape : asset->shapes) {\n      if (!InstanceScaling::Valid(instance.uniformScale)) return false;\n      const auto center = InstanceScaling::Point(instance, shape, {}, origin);\n      const float radius = ShapeRadius(shape) * instance.uniformScale;\n      if (!std::isfinite(radius) || radius < 0.0f)\n        return false;\n      minimum.x = (std::min)(minimum.x, center.x - radius);"
+    },
+    {
+      "path": "M2PhysicsLib/src/CollisionCellManifest.cpp",
+      "old": "#include \"M2Physics/CollisionCellManifest.h\"\n\n#include <algorithm>\n#include <array>",
+      "neu": "#include \"M2Physics/CollisionCellManifest.h\"\n#include \"M2Physics/InstanceScaling.h\"\n\n#include <algorithm>\n#include <array>"
+    },
+    {
+      "path": "M2PhysicsLib/src/CollisionCellManifest.cpp",
+      "old": "\nnamespace M2Physics {\nnamespace {\nQuaternion Multiply(const Quaternion &a, const Quaternion &b) noexcept {\n  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,\n          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,\n          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,\n          a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};\n}\n\nVec3 Rotate(const Quaternion &rotation, const Vec3 &value) noexcept {\n  const Quaternion vector{value.x, value.y, value.z, 0.0f};\n  const Quaternion inverse{-rotation.x, -rotation.y, -rotation.z, rotation.w};\n  const auto result = Multiply(Multiply(rotation, vector), inverse);\n  return {result.x, result.y, result.z};\n}\n\nVec3 TransformPoint(const AmphyCol::Instance &instance,\n                    const AmphyCol::Shape &shape, const Vec3 &point,\n                    const Vec3 &origin) noexcept {\n  const auto shapePoint = Rotate(shape.localTransform.rotation, point);\n  const Vec3 inAsset{shape.localTransform.translationCm.x + shapePoint.x,\n                     shape.localTransform.translationCm.y + shapePoint.y,\n                     shape.localTransform.translationCm.z + shapePoint.z};\n  const auto inMap = Rotate(instance.transform.rotation, inAsset);\n  return {origin.x + instance.transform.translationCm.x + inMap.x,\n          origin.y + instance.transform.translationCm.y + inMap.y,\n          origin.z + instance.transform.translationCm.z + inMap.z};\n}\n\nbool Finite(const Vec3 &value) noexcept {\n  return std::isfinite(value.x) && std::isfinite(value.y) &&\n         std::isfinite(value.z);",
+      "neu": "\nnamespace M2Physics {\nnamespace {\nbool Finite(const Vec3 &value) noexcept {\n  return std::isfinite(value.x) && std::isfinite(value.y) &&\n         std::isfinite(value.z);"
+    },
+    {
+      "path": "M2PhysicsLib/src/CollisionCellManifest.cpp",
+      "old": "                  const AmphyCol::Instance &instance,\n                  const AmphyCol::Shape &shape, const Vec3 &origin,\n                  bool &hasPoint) noexcept {\n  if (shape.kind == AmphyCol::ShapeKind::TriangleMesh) {\n    for (const auto &vertex : shape.vertices) {\n      const auto point = TransformPoint(instance, shape, vertex, origin);\n      if (!Finite(point))\n        return false;\n      Include(bounds, point, hasPoint);",
+      "neu": "                  const AmphyCol::Instance &instance,\n                  const AmphyCol::Shape &shape, const Vec3 &origin,\n                  bool &hasPoint) noexcept {\n  if (!InstanceScaling::Valid(instance.uniformScale)) return false;\n  if (shape.kind == AmphyCol::ShapeKind::TriangleMesh) {\n    for (const auto &vertex : shape.vertices) {\n      const auto point = InstanceScaling::Point(instance, shape, vertex, origin);\n      if (!Finite(point))\n        return false;\n      Include(bounds, point, hasPoint);"
+    },
+    {
+      "path": "M2PhysicsLib/src/CollisionCellManifest.cpp",
+      "old": "  }\n\n  Vec3 half{shape.dimensionsCm.x * 0.5f, shape.dimensionsCm.y * 0.5f,\n            shape.dimensionsCm.z * 0.5f};\n  if (shape.kind == AmphyCol::ShapeKind::Sphere)\n    half = {half.x, half.x, half.x};\n  else if (shape.kind == AmphyCol::ShapeKind::Cylinder)",
+      "neu": "  }\n\n  Vec3 half{shape.dimensionsCm.x * 0.5f, shape.dimensionsCm.y * 0.5f,\n            (std::max)(shape.dimensionsCm.z, 0.2f) * 0.5f};\n  if (shape.kind == AmphyCol::ShapeKind::Sphere)\n    half = {half.x, half.x, half.x};\n  else if (shape.kind == AmphyCol::ShapeKind::Cylinder)"
+    },
+    {
+      "path": "M2PhysicsLib/src/CollisionCellManifest.cpp",
+      "old": "  for (int x : {-1, 1})\n    for (int y : {-1, 1})\n      for (int z : {-1, 1}) {\n        const auto point = TransformPoint(\n            instance, shape,\n            {half.x * static_cast<float>(x), half.y * static_cast<float>(y),\n             half.z * static_cast<float>(z)},",
+      "neu": "  for (int x : {-1, 1})\n    for (int y : {-1, 1})\n      for (int z : {-1, 1}) {\n        const auto point = InstanceScaling::Point(\n            instance, shape,\n            {half.x * static_cast<float>(x), half.y * static_cast<float>(y),\n             half.z * static_cast<float>(z)},"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "#include \"M2Physics/PhysicsFacade.h\"\n\n#include <algorithm>\n#include <cmath>",
+      "neu": "#include \"M2Physics/PhysicsFacade.h\"\n#include \"M2Physics/InstanceScaling.h\"\n\n#include <algorithm>\n#include <cmath>"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "         std::isfinite(value.z);\n}\n\nQuaternion Multiply(const Quaternion &a, const Quaternion &b) {\n  return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,\n          a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,\n          a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,\n          a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};\n}\n\nVec3 Rotate(const Quaternion &rotation, const Vec3 &value) {\n  const Quaternion vector{value.x, value.y, value.z, 0.0f};\n  const Quaternion inverse{-rotation.x, -rotation.y, -rotation.z, rotation.w};\n  const Quaternion result = Multiply(Multiply(rotation, vector), inverse);\n  return {result.x, result.y, result.z};\n}\n\nAmphyCol::Transform Compose(const AmphyCol::Transform &parent,\n                            const AmphyCol::Transform &child) {\n  const Vec3 translated = Rotate(parent.rotation, child.translationCm);\n  return {{parent.translationCm.x + translated.x,\n           parent.translationCm.y + translated.y,\n           parent.translationCm.z + translated.z},\n          Multiply(parent.rotation, child.rotation)};\n}\n} // namespace\n\nLegacyPhysicsAdapter::LegacyPhysicsAdapter(LegacyQueryCallbacks callbacks)",
+      "neu": "         std::isfinite(value.z);\n}\n\n} // namespace\n\nLegacyPhysicsAdapter::LegacyPhysicsAdapter(LegacyQueryCallbacks callbacks)"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "    created.reserve(created.size()+asset.shapes.size());\n      for (const auto &shape : asset.shapes) {\n        if ((shape.flags & AmphyCol::MovingReserved) != 0)\n          return reject(\"reserved moving AMPHYCOL shape cannot be activated as \"\n                      \"static collision\");\n        const auto activeFlags = shape.flags &\n                                 (AmphyCol::Ground | AmphyCol::Blocker);\n        if (activeFlags == 0)",
+      "neu": "    created.reserve(created.size()+asset.shapes.size());\n      for (const auto &shape : asset.shapes) {\n        if ((shape.flags & AmphyCol::MovingReserved) != 0)\n          return reject(\"reserved moving AMPHYCOL shape cannot be activated as static collision\");\n        const auto activeFlags = shape.flags &\n                                 (AmphyCol::Ground | AmphyCol::Blocker);\n        if (activeFlags == 0)"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "                : (activeFlags == AmphyCol::Ground ? CollisionRole::Ground\n                                                   : CollisionRole::Blocker);\n        const auto transform =\n            Compose(instance.transform, shape.localTransform);\n        const Vec3 center{transform.translationCm.x + manifest.originCm.x,\n                          transform.translationCm.y + manifest.originCm.y,\n                          transform.translationCm.z + manifest.originCm.z};",
+      "neu": "                : (activeFlags == AmphyCol::Ground ? CollisionRole::Ground\n                                                   : CollisionRole::Blocker);\n        const auto transform =\n            InstanceScaling::Compose(instance, shape.localTransform);\n        const float scale = instance.uniformScale;\n        if (!InstanceScaling::Valid(scale)) return reject(\"invalid instance scale\");\n        const Vec3 center{transform.translationCm.x + manifest.originCm.x,\n                          transform.translationCm.y + manifest.originCm.y,\n                          transform.translationCm.z + manifest.originCm.z};"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "        case AmphyCol::ShapeKind::BoundedPlane:\n          handle = world.AddStaticBox(\n              center,\n              {shape.dimensionsCm.x * 0.5f, shape.dimensionsCm.y * 0.5f,\n               std::max(shape.dimensionsCm.z, 0.2f) * 0.5f},\n               transform.rotation, role);\n          break;\n        case AmphyCol::ShapeKind::Sphere:\n          handle = world.AddStaticSphere(center, shape.dimensionsCm.x * 0.5f,\n                                         role);\n          break;\n        case AmphyCol::ShapeKind::Cylinder:\n          handle = world.AddStaticCylinder(center, shape.dimensionsCm.z * 0.5f,\n                                           shape.dimensionsCm.x * 0.5f,\n                                           transform.rotation, role);\n          break;\n        case AmphyCol::ShapeKind::TriangleMesh: {",
+      "neu": "        case AmphyCol::ShapeKind::BoundedPlane:\n          handle = world.AddStaticBox(\n              center,\n              {shape.dimensionsCm.x * scale * 0.5f, shape.dimensionsCm.y * scale * 0.5f,\n               std::max(shape.dimensionsCm.z, 0.2f) * scale * 0.5f},\n               transform.rotation, role);\n          break;\n        case AmphyCol::ShapeKind::Sphere:\n          handle = world.AddStaticSphere(center, shape.dimensionsCm.x * scale * 0.5f,\n                                         role);\n          break;\n        case AmphyCol::ShapeKind::Cylinder:\n          handle = world.AddStaticCylinder(center, shape.dimensionsCm.z * scale * 0.5f,\n                                           shape.dimensionsCm.x * scale * 0.5f,\n                                           transform.rotation, role);\n          break;\n        case AmphyCol::ShapeKind::TriangleMesh: {"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "          triangles.reserve(shape.indices.size() / 3);\n          auto vertex = [&](std::uint32_t index) {\n            const Vec3 local =\n                Rotate(transform.rotation, shape.vertices[index]);\n            return Vec3{center.x + local.x, center.y + local.y,\n                        center.z + local.z};\n          };",
+      "neu": "          triangles.reserve(shape.indices.size() / 3);\n          auto vertex = [&](std::uint32_t index) {\n            const Vec3 local =\n                InstanceScaling::Rotate(transform.rotation, InstanceScaling::Scale(shape.vertices[index], scale));\n            return Vec3{center.x + local.x, center.y + local.y,\n                        center.z + local.z};\n          };"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "      manifest.mapIndex != m_impl->allowedMapIndex)\n    return m_impl->Fail(\"map is not the explicitly configured physics test map\",\n                        error);\n  if (manifest.assetMajor != AmphyCol::VersionMajor ||\n      manifest.assetMinor != AmphyCol::VersionMinor ||\n      file.major != manifest.assetMajor || file.minor != manifest.assetMinor)\n    return m_impl->Fail(\"manifest or asset version mismatch\", error);\n  if (manifest.basis != CoordinateBasis::Metin2CentimetersZUpRightHanded ||\n      !Finite(manifest.originCm))\n    return m_impl->Fail(\"unsupported coordinate basis or invalid origin\",",
+      "neu": "      manifest.mapIndex != m_impl->allowedMapIndex)\n    return m_impl->Fail(\"map is not the explicitly configured physics test map\",\n                        error);\n  if (!AmphyCol::SupportsVersion(manifest.assetMajor, manifest.assetMinor) ||\n      file.major != manifest.assetMajor || file.minor != manifest.assetMinor)\n    return m_impl->Fail(\"manifest or asset version mismatch\", error);\n  for (const auto& instance : scene.instances)\n    if (!InstanceScaling::Valid(instance.uniformScale) ||\n        (file.minor == AmphyCol::VersionMinor && instance.uniformScale != 1.0f))\n      return m_impl->Fail(\"invalid scale for collision version\", error);\n  if (manifest.basis != CoordinateBasis::Metin2CentimetersZUpRightHanded ||\n      !Finite(manifest.originCm))\n    return m_impl->Fail(\"unsupported coordinate basis or invalid origin\","
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "      if(asset==impl.scene.assets.end())return reject(\"Missing instance asset\");\n      Stage stage;stage.id=edit.id;stage.cell=found->cellId;stage.remove=edit.remove;\n      stage.replacement=*found;stage.asset=&*asset;stage.prior=handles->second;\n      if(!edit.remove)stage.replacement.transform=edit.transform;\n      stages.push_back(std::move(stage));\n    }\n    // Assets/cells and membership are already verified and immutable.",
+      "neu": "      if(asset==impl.scene.assets.end())return reject(\"Missing instance asset\");\n      Stage stage;stage.id=edit.id;stage.cell=found->cellId;stage.remove=edit.remove;\n      stage.replacement=*found;stage.asset=&*asset;stage.prior=handles->second;\n      if(!edit.remove){\n        stage.replacement.transform=edit.transform;\n        if(edit.uniformScale)stage.replacement.uniformScale=*edit.uniformScale;\n      }\n      stages.push_back(std::move(stage));\n    }\n    // Assets/cells and membership are already verified and immutable."
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "        const auto& t=stage.replacement.transform;\n        const auto& q=t.rotation;\n        const float norm=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;\n        if(!Finite(t.translationCm)||!std::isfinite(norm)||norm<=.999f||norm>=1.001f)\n          return reject(\"Invalid instance transform\");\n        *it=stage.replacement;\n      }",
+      "neu": "        const auto& t=stage.replacement.transform;\n        const auto& q=t.rotation;\n        const float norm=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;\n        if(!InstanceScaling::Valid(stage.replacement.uniformScale)||!Finite(t.translationCm)||!std::isfinite(norm)||norm<=.999f||norm>=1.001f)\n          return reject(\"Invalid instance transform\");\n        *it=stage.replacement;\n      }"
+    },
+    {
+      "path": "M2PhysicsLib/src/PhysicsFacade.cpp",
+      "old": "              found==impl.scene.assets.end())return reject(\"Invalid editor asset association\");\n  const auto& t=instance.transform;const auto& q=t.rotation;\n  const float norm=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;\n  if(!Finite(t.translationCm)||!std::isfinite(norm)||norm<=.999f||norm>=1.001f)\n    return reject(\"Invalid instance transform\");\n  AmphyCol::Asset stagedAsset;\n  std::vector<BodyHandle> created;",
+      "neu": "              found==impl.scene.assets.end())return reject(\"Invalid editor asset association\");\n  const auto& t=instance.transform;const auto& q=t.rotation;\n  const float norm=q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w;\n  if(!InstanceScaling::Valid(instance.uniformScale)||!Finite(t.translationCm)||!std::isfinite(norm)||norm<=.999f||norm>=1.001f)\n    return reject(\"Invalid instance transform\");\n  AmphyCol::Asset stagedAsset;\n  std::vector<BodyHandle> created;"
+    },
+    {
+      "path": "M2PhysicsLib/tests/AmphyColTests.cpp",
+      "old": "#include \"M2Physics/AmphyCol.h\"\n#include \"M2Physics/MdatrReader.h\"\n#include \"M2Physics/PhysicsWorld.h\"",
+      "neu": "#include <algorithm>\n#include \"M2Physics/AmphyCol.h\"\n#include \"M2Physics/MdatrReader.h\"\n#include \"M2Physics/PhysicsWorld.h\""
+    },
+    {
+      "path": "M2PhysicsLib/tests/AmphyColTests.cpp",
+      "old": "  Check(first.size() == 1836, \"golden byte size changed\");\n  std::cout << \"golden_sha256=\" << goldenHash\n            << \" golden_bytes=\" << first.size() << '\\n';\n  auto corrupt = first;\n  corrupt[0] = std::byte{'X'};\n  Check(!Read(corrupt, loaded, nullptr, &error), \"bad magic accepted\");",
+      "neu": "  Check(first.size() == 1836, \"golden byte size changed\");\n  std::cout << \"golden_sha256=\" << goldenHash\n            << \" golden_bytes=\" << first.size() << '\\n';\n  // Scale=1 must keep the original golden v1.0 payload. Only non-unit\n  // instances cause a v1.1 file; every instance then has an explicit scale.\n  auto scaled = fixtures;\n  scaled.instances[0].uniformScale = 0.5f;\n  scaled.instances.back().uniformScale = 1.5f;\n  std::vector<std::byte> scaleBytes, scaleAgain;\n  Scene scaleLoaded;\n  FileInfo scaleInfo;\n  Check(Write(scaled, scaleBytes, &error) &&\n        Read(scaleBytes, scaleLoaded, &scaleInfo, &error), \"scaled roundtrip failed\");\n  Check(scaleInfo.major == 1 && scaleInfo.minor == ScaledVersionMinor &&\n        scaleBytes.size() == first.size(), \"scaled file version or size invalid\");\n  for (const auto& i : scaled.instances) {\n    const auto found = std::find_if(scaleLoaded.instances.begin(),scaleLoaded.instances.end(),\n        [&](const auto& j){return j.id==i.id;});\n    Check(found!=scaleLoaded.instances.end() && found->uniformScale==i.uniformScale,\n          \"instance scale changed across roundtrip\");\n  }\n  Check(Write(scaleLoaded, scaleAgain, &error) && scaleAgain==scaleBytes,\n        \"scaled file not deterministic\");\n  for (float bad : {0.0f,-1.0f,0.001f,101.0f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()}) {\n    auto invalidScale=scaled;invalidScale.instances[0].uniformScale=bad;\n    Check(!Write(invalidScale,scaleAgain,&error),\"invalid scale accepted\");\n  }\n  auto wrongVersion=scaleBytes;wrongVersion[10]=std::byte{0};\n  Check(!Read(wrongVersion,scaleLoaded,nullptr,&error),\"scaled payload accepted as old version\");\n  auto corrupt = first;\n  corrupt[0] = std::byte{'X'};\n  Check(!Read(corrupt, loaded, nullptr, &error), \"bad magic accepted\");"
+    },
+    {
+      "path": "M2PhysicsLib/tests/PhysicsFacadeTests.cpp",
+      "old": "        \"shape-local, instance and map-origin transforms were not composed\");\n  facade.Deactivate();\n\n  const float half = std::sqrt(0.5f);\n  const Quaternion m2Yaw{0, 0, half, half};\n  const auto joltYaw = CoordinateSystem::Metin2ToPhysicsRotation(m2Yaw);",
+      "neu": "        \"shape-local, instance and map-origin transforms were not composed\");\n  facade.Deactivate();\n\n  // Scaled local pivot plus rotation and map origin must all agree.\n  for(float scale : {0.5f,1.0f,1.5f}) {\n    auto scene=MakeTransformScene();scene.instances[0].uniformScale=scale;\n    Check(AmphyCol::Write(scene,transformBytes,&error) &&\n          AmphyCol::Read(transformBytes,transformLoaded,&transformInfo,&error),\n          \"scaled physics fixture serialization failed\");\n    transformManifest.assetMinor=transformInfo.minor;\n    transformManifest.sceneHash=transformInfo.sceneHash;\n    Check(facade.BeginActivation(transformManifest,transformInfo,transformLoaded,13,&error) &&\n          facade.CommitInitialCells(13,&error),\"scaled fixture activation failed\");\n    const auto hit=facade.GetReadyWorld()->RayCast({1010,20+100*scale,100},{0,0,-100},QueryMask::Ground);\n    Check(hit.hit && std::abs(hit.position.z-(30+10*scale))<0.6f,\"scaled local offset or extent incorrect\");\n    const auto miss=facade.GetReadyWorld()->RayCast({1010+10*scale+3,20+100*scale,100},{0,0,-100},QueryMask::Ground);\n    Check(!miss.hit,\"scaled box collision extends past visual size\");\n    facade.Deactivate();\n  }\n  const float half = std::sqrt(0.5f);\n  const Quaternion m2Yaw{0, 0, half, half};\n  const auto joltYaw = CoordinateSystem::Metin2ToPhysicsRotation(m2Yaw);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterGrnLib/ThingInstance.cpp",
+      "old": "\t\tv3Center = m_v3Center;\n\t}\n\n\tD3DXVec3TransformCoord(&v3Center, &v3Center, &GetTransform());\n\treturn true;\n}",
+      "neu": "\t\tv3Center = m_v3Center;\n\t}\n\n\tfRadius *= GetMapObjectScale();\n\tD3DXVec3TransformCoord(&v3Center, &v3Center, &GetTransform());\n\treturn true;\n}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterGrnLib/ThingInstance.cpp",
+      "old": "\tv3Min = m_v3Min;\n\tv3Max = m_v3Max;\n\n\tD3DXVec3TransformCoord(&m_v3Center, &m_v3Center, &GetTransform());\n\treturn true;\n}\n",
+      "neu": "\tv3Min = m_v3Min;\n\tv3Max = m_v3Max;\n\n\t// Keep the cached sphere center local for scaled map objects; the returned AABB is asset-local.\n\tif (GetMapObjectScale() == 1.0f) D3DXVec3TransformCoord(&m_v3Center, &m_v3Center, &GetTransform());\n\treturn true;\n}\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.cpp",
+      "old": "#include \"StdAfx.h\"\n#include \"GrpObjectInstance.h\"\n#include \"../eterBase/Timer.h\"\n\nvoid CGraphicObjectInstance::OnInitialize()",
+      "neu": "#include \"StdAfx.h\"\n#include \"GrpObjectInstance.h\"\n#include \"../EterBase/ObjectScaleRecord.h\"\n#include \"../eterBase/Timer.h\"\n\nvoid CGraphicObjectInstance::OnInitialize()"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.cpp",
+      "old": "\n\tm_v3Position.x = m_v3Position.y = m_v3Position.z = 0.0f;\n\tm_v3Scale.x = m_v3Scale.y = m_v3Scale.z = 1.0f;\n\tm_fYaw = m_fPitch = m_fRoll = 0.0f;\n\tD3DXMatrixIdentity(&m_worldMatrix);\n",
+      "neu": "\n\tm_v3Position.x = m_v3Position.y = m_v3Position.z = 0.0f;\n\tm_v3Scale.x = m_v3Scale.y = m_v3Scale.z = 1.0f;\n\tm_fMapObjectScale = 1.0f;\n\tm_fYaw = m_fPitch = m_fRoll = 0.0f;\n\tD3DXMatrixIdentity(&m_worldMatrix);\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.cpp",
+      "old": "\tm_worldMatrix = m_mRotation;\n\t#endif\n\n\tm_worldMatrix._41\t+= m_v3Position.x;\n\tm_worldMatrix._42\t+= m_v3Position.y;\n\tm_worldMatrix._43\t+= m_v3Position.z;",
+      "neu": "\tm_worldMatrix = m_mRotation;\n\t#endif\n\n\t// Uniform local scale before rotation and world translation (S*R*T).\n\tif (m_fMapObjectScale != 1.0f) {\n\t\tfor (unsigned row=0;row<3;++row)\n\t\t\tfor (unsigned col=0;col<3;++col)\n\t\t\t\tm_worldMatrix.m[row][col] *= m_fMapObjectScale;\n\t}\n\tm_worldMatrix._41\t+= m_v3Position.x;\n\tm_worldMatrix._42\t+= m_v3Position.y;\n\tm_worldMatrix._43\t+= m_v3Position.z;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.cpp",
+      "old": "\tm_v3Position = rv3Pos;\n}\n\nvoid CGraphicObjectInstance::SetScale(float x, float y, float z)\n{\n\tm_v3Scale.x = x;",
+      "neu": "\tm_v3Position = rv3Pos;\n}\n\nbool CGraphicObjectInstance::SetMapObjectScale(float scale)\n{\n\tif (!amphy_object_scale::Valid(scale)) return false;\n\tm_fMapObjectScale = scale;\n\treturn true;\n}\n\nvoid CGraphicObjectInstance::SetScale(float x, float y, float z)\n{\n\tm_v3Scale.x = x;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.cpp",
+      "old": "\n\tm_v3Position.x = m_v3Position.y = m_v3Position.z = 0.0f;\n\tm_v3Scale.x = m_v3Scale.y = m_v3Scale.z = 1.0f;\n\tm_fYaw = m_fPitch = m_fRoll = 0.0f;\n\n\tD3DXMatrixIdentity(&m_worldMatrix);",
+      "neu": "\n\tm_v3Position.x = m_v3Position.y = m_v3Position.z = 0.0f;\n\tm_v3Scale.x = m_v3Scale.y = m_v3Scale.z = 1.0f;\n\tm_fMapObjectScale = 1.0f;\n\tm_fYaw = m_fPitch = m_fRoll = 0.0f;\n\n\tD3DXMatrixIdentity(&m_worldMatrix);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.h",
+      "old": "\t\tvoid\t\t\t\t\tSetPosition(float x, float y, float z);\n\t\tvoid\t\t\t\t\tSetPosition(const D3DXVECTOR3& rv3Pos);\n\t\tvoid\t\t\t\t\tSetScale(float x, float y, float z);\n\t\tvoid\t\t\t\t\tSetRotation(float fRotation);\n\t\tvoid\t\t\t\t\tSetRotation(float fYaw, float fPitch, float fRoll);\n\t\tvoid\t\t\t\t\tSetRotationQuaternion(const D3DXQUATERNION &q);",
+      "neu": "\t\tvoid\t\t\t\t\tSetPosition(float x, float y, float z);\n\t\tvoid\t\t\t\t\tSetPosition(const D3DXVECTOR3& rv3Pos);\n\t\tvoid\t\t\t\t\tSetScale(float x, float y, float z);\n\t\t// Dedicated static map object factor; independent of character/accessory scale.\n\t\tbool SetMapObjectScale(float scale);\n\t\tfloat GetMapObjectScale() const { return m_fMapObjectScale; }\n\t\tvoid\t\t\t\t\tSetRotation(float fRotation);\n\t\tvoid\t\t\t\t\tSetRotation(float fYaw, float fPitch, float fRoll);\n\t\tvoid\t\t\t\t\tSetRotationQuaternion(const D3DXQUATERNION &q);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterLib/GrpObjectInstance.h",
+      "old": "\tprotected:\n\t\tD3DXVECTOR3\t\t\t\tm_v3Position;\n\t\tD3DXVECTOR3\t\t\t\tm_v3Scale;\n\n\t\tfloat\t\t\t\t\tm_fYaw;\n\t\tfloat\t\t\t\t\tm_fPitch;",
+      "neu": "\tprotected:\n\t\tD3DXVECTOR3\t\t\t\tm_v3Position;\n\t\tD3DXVECTOR3\t\t\t\tm_v3Scale;\n\t\tfloat m_fMapObjectScale = 1.0f;\n\n\t\tfloat\t\t\t\t\tm_fYaw;\n\t\tfloat\t\t\t\t\tm_fPitch;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.cpp",
+      "old": "#include \"Area.h\"\n#include \"PropertyManager.h\"\n#include \"Property.h\"\n\n#include <boost/algorithm/string.hpp>\n",
+      "neu": "#include \"Area.h\"\n#include \"PropertyManager.h\"\n#include \"Property.h\"\n#include \"../EterPack/EterPackManager.h\"\n\n#include <boost/algorithm/string.hpp>\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.cpp",
+      "old": "\t\tc_pData->m_fPitch,\n\t\tc_pData->m_fRoll\n\t);\n\tpObjectInstance->isShadowFlag = Data.isShadowFlag;\n\tpObjectInstance->pThingInstance->RegisterBoundingSphere();\n\t__LoadAttribute(pObjectInstance, Data.strAttributeDataFileName.c_str());",
+      "neu": "\t\tc_pData->m_fPitch,\n\t\tc_pData->m_fRoll\n\t);\n\tconst float mapScale = c_pData->GetMapObjectScale();\n\tif (!pObjectInstance->pThingInstance->SetMapObjectScale(mapScale)) {\n\t\tTraceError(\"Invalid map object scale %u\",c_pData->dwCRC);\n\t\treturn;\n\t}\n\tif (mapScale != 1.0f) pObjectInstance->pThingInstance->Transform();\n\tpObjectInstance->isShadowFlag = Data.isShadowFlag;\n\tpObjectInstance->pThingInstance->RegisterBoundingSphere();\n\t__LoadAttribute(pObjectInstance, Data.strAttributeDataFileName.c_str());"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.cpp",
+      "old": "\tconst std::string strObjectDataFileName = c_szPathName + std::string(\"AreaData.txt\");\n\tconst std::string strAmbienceDataFileName = c_szPathName + std::string(\"AreaAmbienceData.txt\");\n\n\t__Load_LoadObject(strObjectDataFileName.c_str());\n\t__Load_LoadAmbience(strAmbienceDataFileName.c_str());\n\t__Load_BuildObjectInstances();\n",
+      "neu": "\tconst std::string strObjectDataFileName = c_szPathName + std::string(\"AreaData.txt\");\n\tconst std::string strAmbienceDataFileName = c_szPathName + std::string(\"AreaAmbienceData.txt\");\n\n\tif (!__Load_LoadObject(strObjectDataFileName.c_str()) && CEterPackManager::Instance().isExist(strObjectDataFileName.c_str()))\n\t{\n\t\tClear();\n\t\treturn false;\n\t}\n\t__Load_LoadAmbience(strAmbienceDataFileName.c_str());\n\t__Load_BuildObjectInstances();\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.cpp",
+      "old": "\t\treturn false;\n\t}\n\n\tconst std::string & c_rstrCount = stTokenVectorMap[\"objectcount\"][0];\n\n\tconst DWORD dwCount = atoi(c_rstrCount.c_str());\n\n\tchar szObjectName[32+1];\n",
+      "neu": "\t\treturn false;\n\t}\n\n\t// Scaled data is parsed as one strict file before any instance is built.\n\tif (stTokenVectorMap.contains(\"objectscaleversion\")) {\n\t\tCMappedFile mapped; LPCVOID bytes=nullptr;\n\t\tstd::vector<amphy_object_scale::Record> records;\n\t\tif (!CEterPackManager::Instance().Get(mapped,c_szFileName,&bytes) ||\n\t\t    !amphy_object_scale::ParseFile(std::string_view(static_cast<const char*>(bytes),mapped.Size()),PORTAL_ID_MAX_NUM,records))\n\t\t\treturn false;\n\t\tfor (const auto& r:records) {\n\t\t\tCProperty* property=nullptr;\n\t\t\tif (!CPropertyManager::Instance().Get(r.crc,&property)) return false;\n\t\t\tif (r.tail.scale!=1.0f) {\n\t\t\t\tconst char* type=nullptr;\n\t\t\t\tprt::TPropertyBuilding building;\n\t\t\t\tif (!property->GetString(\"PropertyType\",&type) || prt::GetPropertyType(type)!=prt::PROPERTY_TYPE_BUILDING ||\n\t\t\t\t    !prt::PropertyBuildingStringToData(property,&building)) return false;\n\t\t\t\t// Animated/moving platform instances are intentionally out of scope.\n\t\t\t\tauto* thing=static_cast<CGraphicThing*>(CResourceManager::Instance().GetResourcePointer(building.strFileName.c_str()));\n\t\t\t\tif (!thing) return false;\n\t\t\t\tthing->AddReference();\n\t\t\t\tconst bool staticBuilding=!thing->IsEmpty() && thing->GetMotionCount()==0;\n\t\t\t\tthing->Release();\n\t\t\t\tif (!staticBuilding) {\n\t\t\t\t\tTraceError(\"Scaled property %u is not a loaded static GR2\",r.crc);\n\t\t\t\t\treturn false;\n\t\t\t\t}\n\t\t\t}\n\t\t\tTObjectData data{};\n\t\t\tZeroMemory(&data,sizeof(data));\n\t\t\tdata.Position=D3DXVECTOR3(r.position[0],r.position[1],r.position[2]);\n\t\t\tdata.dwCRC=r.crc;\n\t\t\tdata.m_fYaw=r.ypr[0];data.m_fPitch=r.ypr[1];data.m_fRoll=r.ypr[2];\n\t\t\tdata.m_fHeightBias=r.heightBias;\n\t\t\tif(!data.SetMapObjectScale(r.tail.scale))return false;\n\t\t\tfor(std::size_t j=0;j<r.tail.portals.size();++j)data.abyPortalID[j]=static_cast<BYTE>(r.tail.portals[j]);\n\t\t\tm_ObjectDataVector.push_back(data);\n\t\t}\n\t\treturn true;\n\t}\n\tif(stTokenVectorMap[\"objectcount\"].size()!=1)return false;\n\tconst std::string & c_rstrCount=stTokenVectorMap[\"objectcount\"][0];\n\tconst DWORD dwCount=atoi(c_rstrCount.c_str());\n\n\tchar szObjectName[32+1];\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.cpp",
+      "old": "\t\t\tcontinue;\n\n\t\tconst CTokenVector & rVector = stTokenVectorMap[szObjectName];\n\n\t\tconst std::string & c_rstrxPosition = rVector[0].c_str();\n\t\tconst std::string & c_rstryPosition = rVector[1].c_str();",
+      "neu": "\t\t\tcontinue;\n\n\t\tconst CTokenVector & rVector = stTokenVectorMap[szObjectName];\n\t\tif (rVector.size() < 4) return false;\n\t\tfor (const auto& token:rVector) if(std::string_view(token).starts_with(amphy_object_scale::Tag))return false;\n\n\t\tconst std::string & c_rstrxPosition = rVector[0].c_str();\n\t\tconst std::string & c_rstryPosition = rVector[1].c_str();"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.h",
+      "old": "#include \"../eterGrnLib/ThingInstance.h\"\n#include \"MapType.h\"\n#include \"DungeonBlock.h\"\n\nclass CMapOutdoor;\nclass CEffectInstance;",
+      "neu": "#include \"../eterGrnLib/ThingInstance.h\"\n#include \"MapType.h\"\n#include \"DungeonBlock.h\"\n#include \"../EterBase/ObjectScaleRecord.h\"\n\nclass CMapOutdoor;\nclass CEffectInstance;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/Area.h",
+      "old": "\t\t\tfloat\t\t\t\tm_fPitch;\n\t\t\tfloat\t\t\t\tm_fRoll;\n\t\t\tfloat\t\t\t\tm_fHeightBias;\n\n\t\t\t// For Effect\n\t\t\t//  - Nothing",
+      "neu": "\t\t\tfloat\t\t\t\tm_fPitch;\n\t\t\tfloat\t\t\t\tm_fRoll;\n\t\t\tfloat\t\t\t\tm_fHeightBias;\n\t\t\t// Legacy constructors also ZeroMemory this POD: zero is internal implicit unit only.\n\t\t\tfloat m_fMapObjectScale = 1.0f;\n\t\t\tfloat GetMapObjectScale() const { return m_fMapObjectScale == 0.0f ? 1.0f : m_fMapObjectScale; }\n\t\t\tbool SetMapObjectScale(float scale) { if (!amphy_object_scale::Valid(scale)) return false; m_fMapObjectScale = scale; return true; }\n\n\t\t\t// For Effect\n\t\t\t//  - Nothing"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/GameLib/MapOutdoorLoad.cpp",
+      "old": "#endif\n\n\tpArea->SetCoordinate(wAreaCoordX, wAreaCoordY);\n\tif ( !pArea->Load(szAreaPathName) )\n\t\tTraceError(\" CMapOutdoor::LoadArea(%d, %d) LoadShadowMap ERROR\", wAreaCoordX, wAreaCoordY);\n\n#ifdef _DEBUG\n\tTracef(\"CMapOutdoor::LoadArea2 %d\\n\", ELTimer_GetMSec() - dwStartTime);",
+      "neu": "#endif\n\n\tpArea->SetCoordinate(wAreaCoordX, wAreaCoordY);\n\tif ( !pArea->Load(szAreaPathName) ) {\n\t\tTraceError(\" CMapOutdoor::LoadArea(%d, %d) invalid object data\", wAreaCoordX, wAreaCoordY);\n\t\tCArea::Delete(pArea);\n\t\treturn false;\n\t}\n\n#ifdef _DEBUG\n\tTracef(\"CMapOutdoor::LoadArea2 %d\\n\", ELTimer_GetMSec() - dwStartTime);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\t\treturn false;\n\t}\n\n\tfprintf (File, \"AreaDataFile\\n\");\n\tfprintf (File, \"\\n\");\n\n\tDWORD dwObjectDataCount = 0;\n",
+      "neu": "\t\treturn false;\n\t}\n\n    bool scaled=false;\n    for (DWORD i=0;i<GetObjectDataCount();++i) {\n        const TObjectData* data=nullptr;\n        if (!GetObjectDataPointer(i,&data) || !data || !amphy_object_scale::Valid(data->GetMapObjectScale())) return false;\n        scaled=scaled || data->GetMapObjectScale()!=1.0f;\n    }\n    fprintf(File,\"AreaDataFile\\n\");\n    if (scaled) fprintf(File,\"ObjectScaleVersion 1\\n\");\n    fprintf(File,\"\\n\");\n\n\tDWORD dwObjectDataCount = 0;\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\n\t\tDWORD dwPropertyType = prt::GetPropertyType (c_szPropertyType);\n\n\t\tif (prt::PROPERTY_TYPE_AMBIENCE == dwPropertyType)\n\t\t{\n\t\t\tcontinue;",
+      "neu": "\n\t\tDWORD dwPropertyType = prt::GetPropertyType (c_szPropertyType);\n\n        const float scale=c_pObjectData->GetMapObjectScale();\n        if (scale!=1.0f && dwPropertyType!=prt::PROPERTY_TYPE_BUILDING) return false;\n\t\tif (prt::PROPERTY_TYPE_AMBIENCE == dwPropertyType)\n\t\t{\n\t\t\tcontinue;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\t\t\tfprintf (File, \"\\n\");\n\t\t}\n\n\t\tfprintf (File, \"End Object\\n\");\n\n\t\t++dwObjectDataCount;\n\t}",
+      "neu": "\t\t\tfprintf (File, \"\\n\");\n\t\t}\n\n        if (scale!=1.0f) {\n            const auto token=amphy_object_scale::Encode(scale);\n            if (token.empty()) return false;\n            fprintf(File,\"    %s\\n\",token.c_str());\n        }\n        fprintf(File,\"End Object\\n\");\n\n\t\t++dwObjectDataCount;\n\t}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\t\treturn false;\n\t}\n\n    const auto& counts = stTokenVectorMap[\"objectcount\"];\n    DWORD dwCount = 0;\n    if (counts.size() != 1 || !parseUInt(counts[0], dwCount) || dwCount > 1000000)",
+      "neu": "\t\treturn false;\n\t}\n\n    // Old M2CD cannot represent verified scaled collision.\n    if (stTokenVectorMap.contains(\"objectscaleversion\")) return false;\n    const auto& counts = stTokenVectorMap[\"objectcount\"];\n    DWORD dwCount = 0;\n    if (counts.size() != 1 || !parseUInt(counts[0], dwCount) || dwCount > 1000000)"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\t\tconst CTokenVector & rVector = stTokenVectorMap[szObjectName];\n        if (rVector.size() < 4)\n            return false;\n\n        TObjectData ObjectData{};\n        if (!parseFloat(rVector[0], ObjectData.Position.x)",
+      "neu": "\t\tconst CTokenVector & rVector = stTokenVectorMap[szObjectName];\n        if (rVector.size() < 4)\n            return false;\n        for (const auto& token:rVector)\n            if (std::string_view(token).starts_with(amphy_object_scale::Tag)) return false;\n\n        TObjectData ObjectData{};\n        if (!parseFloat(rVector[0], ObjectData.Position.x)"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\tRefresh();\n}\n\nvoid CAreaAccessor::UpdateObject (DWORD dwIndex, const TObjectData * c_pObjectData)\n{\n\tTObjectInstance * pObjectInstance;",
+      "neu": "\tRefresh();\n}\n\n// Low-level saved-map authoring primitive. Caller must invalidate the\n// prepared physics snapshot and create an undo transaction. No live Jolt edit.\nbool CAreaAccessor::CanSetMapObjectScale(DWORD index, float scale)\n{\n    TObjectData* data=nullptr;TObjectInstance* instance=nullptr;\n    return amphy_object_scale::Valid(scale) && GetObjectPointer(index,&data) && data &&\n        GetInstancePointer(index,&instance) && instance &&\n        instance->dwType==prt::PROPERTY_TYPE_BUILDING && instance->pThingInstance && !instance->pThingInstance->IsMotionThing();\n}\nbool CAreaAccessor::SetMapObjectScale(DWORD index, float scale)\n{\n    if (!CanSetMapObjectScale(index,scale)) return false;\n    TObjectData* data=nullptr;TObjectInstance* instance=nullptr;\n    if (!GetObjectPointer(index,&data)||!GetInstancePointer(index,&instance)) return false;\n    if (!instance->pThingInstance->SetMapObjectScale(scale)||!data->SetMapObjectScale(scale)) return false;\n    instance->pThingInstance->Transform();\n    instance->pThingInstance->Update();\n    instance->pThingInstance->Deform();\n    instance->pThingInstance->BuildBoundingSphere();\n    instance->pThingInstance->UpdateBoundingSphere();\n    instance->pThingInstance->CalculateBBox();\n    return true;\n}\n\nvoid CAreaAccessor::UpdateObject (DWORD dwIndex, const TObjectData * c_pObjectData)\n{\n\tTObjectInstance * pObjectInstance;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.cpp",
+      "old": "\telse if (prt::PROPERTY_TYPE_BUILDING == pObjectInstance->dwType)\n\t{\n\t\tpObjectInstance->pThingInstance->SetPosition (c_pObjectData->Position.x, c_pObjectData->Position.y, c_pObjectData->Position.z + c_pObjectData->m_fHeightBias);\n\t\tpObjectInstance->pThingInstance->Transform();\n\t\tpObjectInstance->pThingInstance->Update();\n\t\tpObjectInstance->pThingInstance->Deform();\n\t}\n}\n",
+      "neu": "\telse if (prt::PROPERTY_TYPE_BUILDING == pObjectInstance->dwType)\n\t{\n\t\tpObjectInstance->pThingInstance->SetPosition (c_pObjectData->Position.x, c_pObjectData->Position.y, c_pObjectData->Position.z + c_pObjectData->m_fHeightBias);\n\t\tif (!pObjectInstance->pThingInstance->SetMapObjectScale(c_pObjectData->GetMapObjectScale())) return;\n\t\tpObjectInstance->pThingInstance->Transform();\n\t\tpObjectInstance->pThingInstance->Update();\n\t\tpObjectInstance->pThingInstance->Deform();\n\t\tif (c_pObjectData->GetMapObjectScale()!=1.0f) {\n\t\t\tpObjectInstance->pThingInstance->BuildBoundingSphere();\n\t\t\tpObjectInstance->pThingInstance->UpdateBoundingSphere();\n\t\t\tpObjectInstance->pThingInstance->CalculateBBox();\n\t\t}\n\t}\n}\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.h",
+      "old": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\n\t\tint GetPickedObjectIndex();\n\t\tBOOL IsSelectedObject (DWORD dwIndex);\n\t\tvoid SelectObject (DWORD dwIndex);\n\n\t\tint GetSelectedObjectCount();\n\t\tconst CArea::TObjectData* GetLastSelectedObjectData() const;\t\t// ���� �������� ������ ������Ʈ�� ����(��ġ, ȸ�� ��..)�� ����\n\n\t\tBOOL Picking();\n\t\tBOOL PickObject();",
+      "neu": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\t\tbool CanSetMapObjectScale(DWORD index,float scale);\n\t\tbool SetMapObjectScale(DWORD index,float scale);\n\n\t\tint GetPickedObjectIndex();\n\t\tBOOL IsSelectedObject (DWORD dwIndex);\n\t\tvoid SelectObject (DWORD dwIndex);\n\n\t\tint GetSelectedObjectCount();\n\t\tconst CArea::TObjectData* GetLastSelectedObjectData() const;\t\t// 가장 마지막에 선택한 오브젝트의 정보(위치, 회전 등..)를 리턴\n\n\t\tBOOL Picking();\n\t\tBOOL PickObject();"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.h",
+      "old": "\t\t// Shadow Map\n\t\tvoid RenderToShadowMap();\n\n\t\t// �ǹ� �ؽ�ó ���ε�\n\t\tvoid ReloadBuildingTexture();\n\n\tprotected:",
+      "neu": "\t\t// Shadow Map\n\t\tvoid RenderToShadowMap();\n\n\t\t// 건물 텍스처 리로딩\n\t\tvoid ReloadBuildingTexture();\n\n\tprotected:"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "    std::array<float,7> transform{};",
+      "neu": "    std::array<float,7> transform{};\n    float scale=1.f;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "crc==other.crc&&transform==other.transform;",
+      "neu": "crc==other.crc&&transform==other.transform&&scale==other.scale;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "            for(float v:e.transform)if(!std::isfinite(v))return false;",
+      "neu": "            e.scale=data->GetMapObjectScale();\n            if(!amphy_object_scale::Valid(e.scale))return false;\n            for(float v:e.transform)if(!std::isfinite(v))return false;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "std::vector<AmphyEditor::PhysicsInstanceEdit> requests;",
+      "neu": "std::vector<AmphyEditor::PhysicsInstanceEditV2> requests;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "            AmphyEditor::PhysicsInstanceEdit r{};\n            r.crc=old.crc;r.remove=remove?1u:0u;LivePose(old,r.before);",
+      "neu": "            AmphyEditor::PhysicsInstanceEditV2 r{};\n            r.pose.crc=old.crc;r.pose.remove=remove?1u:0u;LivePose(old,r.pose.before);r.beforeScale=old.scale;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "                if(now.transform==old.transform)continue;\n                LivePose(now,r.after);",
+      "neu": "                if(now.transform==old.transform&&now.scale==old.scale)continue;\n                LivePose(now,r.pose.after);r.afterScale=now.scale;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "inline float Degrees(float v)",
+      "neu": "// Static building scale is a separate undoable operation. On a failed live\n// sync the generation stays invalid, so play requires a fresh compiled scene.\ninline bool CanScale(const Selection& selected,float target){\n    if(selected.empty()||!amphy_object_scale::Valid(target))return false;\n    for(const auto& item:selected)\n        if(!item.area||!const_cast<CAreaAccessor*>(item.area)->CanSetMapObjectScale(item.index,target))return false;\n    return true;\n}\ninline const char* ApplyScale(CSceneMap& scene,CMapManagerAccessor& map,const Selection& selected,\n                              unsigned long long generation,float target){\n    Selection actual;\n    if(!map.IsAbsoluteObjectZ()||scene.PlaytestActive()||scene.PlaytestPreparing()||\n       map.GetCollisionOverlayGeneration()!=generation||!Capture(map,actual)||actual!=selected||!CanScale(actual,target))\n        return \"Scale rejected: stale selection or unsupported static building\";\n    bool changed=false;for(const auto& e:actual)changed=changed||e.scale!=target;\n    if(!changed)return \"No scale change\";\n    map.BackupObject();\n    map.InvalidatePhysicsSnapshot();\n    size_t applied=0;\n    for(const auto& e:actual){\n        if(!const_cast<CAreaAccessor*>(e.area)->SetMapObjectScale(e.index,target)){\n            for(size_t i=0;i<applied;++i)const_cast<CAreaAccessor*>(actual[i].area)->SetMapObjectScale(actual[i].index,actual[i].scale);\n            map.BackupObjectCurrent();\n            return \"Scale rejected; reprepare Jolt scene\";\n        }\n        ++applied;\n    }\n    map.BackupObjectCurrent();\n    return SyncLive(scene,map,actual,generation)?\"Scale + live collision applied\":\"Scale applied; reprepare Jolt scene\";\n}\ninline float Degrees(float v)"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "    bool selected=false,grid=false,random=false;",
+      "neu": "    bool selected=false,grid=false,random=false,scaleEdit=false;\n    float scaleTarget=1.f;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
+      "old": "        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status=\"No changes\";return;}",
+      "neu": "        if(r.scaleEdit){status=ApplyScale(*scene,*map,actual,r.generation,r.scaleTarget);return;}\n        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status=\"No changes\";return;}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "        static std::array<float,4> values{};",
+      "neu": "        static std::array<float,4> values{};\n        static float scaleTarget=1.f;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "                previous=selected;previousMap=map;",
+      "neu": "                scaleTarget=single?selected.front().scale:1.f;\n                previous=selected;previousMap=map;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "            if(AmphyEditorDiagUI::Button(\"Reset selected fields\"))",
+      "neu": "            ImGui::SeparatorText(\"Uniform object scale\");\n            ImGui::InputFloat(\"Scale factor\",&scaleTarget,.05f,.25f,\"%.4f\");\n            ImGui::BeginDisabled(!map->IsAbsoluteObjectZ()||!CanScale(selected,scaleTarget));\n            if(AmphyEditorDiagUI::Button(\"Apply uniform scale\")){\n                Request r;r.map=map;r.generation=map->GetCollisionOverlayGeneration();r.selected=true;r.selection=selected;\n                r.scaleEdit=true;r.scaleTarget=scaleTarget;AmphyObjectTransform::Post(host,CommandMessage,std::move(r));\n            }\n            ImGui::EndDisabled();\n            ImGui::SameLine();\n            ImGui::BeginDisabled(!map->IsAbsoluteObjectZ()||!CanScale(selected,1.f));\n            if(AmphyEditorDiagUI::Button(\"Reset scale to 1\")){\n                Request r;r.map=map;r.generation=map->GetCollisionOverlayGeneration();r.selected=true;r.selection=selected;\n                r.scaleEdit=true;r.scaleTarget=1.f;AmphyObjectTransform::Post(host,CommandMessage,std::move(r));\n            }\n            ImGui::EndDisabled();\n            ImGui::TextDisabled(\"Static GR2 only. Multi-selection uses the same absolute scale.\");\n            if(AmphyEditorDiagUI::Button(\"Reset selected fields\"))"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " bool rotation=false,ringVisible[3][RingSamples]{};",
+      "neu": " bool rotation=false,scaling=false,ringVisible[3][RingSamples]{};"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": "inline bool snapping=false,rotate=false;",
+      "neu": "inline bool snapping=false,rotate=false,scaleMode=false;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " l=Layout{};l.vp=vp;l.client=client;l.rotation=rotate;",
+      "neu": " l=Layout{};l.vp=vp;l.client=client;l.rotation=rotate&&!scaleMode;l.scaling=scaleMode;\n if(l.scaling&&(selected.size()!=1||!AmphyObjectTransform::CanScale(selected,selected.front().scale)))return false;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " if(!Project(l.pivot,l,l.center,true))return false;",
+      "neu": " if(!Project(l.pivot,l,l.center,true))return false;\n if(l.scaling){l.tips[0]=CPoint(l.center.x+85,l.center.y);l.visible[0]=true;return true;}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " double t=0;\n if(!RayParameter(l,axis,mouse,t)){",
+      "neu": " if(l.scaling){\n  drag=Drag{};drag.scene=&scene;drag.map=&map;drag.generation=map.GetCollisionOverlayGeneration();\n  drag.selection=std::move(selected);drag.layout=l;drag.axis=0;drag.start=mouse.x;drag.delta=drag.selection.front().scale;\n  status=\"Drag scale handle; release to apply. Escape cancels.\";return true;\n }\n double t=0;\n if(!RayParameter(l,axis,mouse,t)){"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " if(!Active(scene))return false;\n double t=0;",
+      "neu": " if(!Active(scene))return false;\n if(drag.layout.scaling){\n  const double initial=drag.selection.front().scale;\n  double value=initial*std::exp2((mouse.x-drag.start)/100.);\n  if(snapping)value=std::round(value*10.)/10.;\n  drag.delta=(std::max)(double(.01f),(std::min)(100.,value));return true;\n }\n double t=0;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": " if(std::abs(d.delta)<.01){status=\"No change\";return true;}",
+      "neu": " if(d.layout.scaling){status=AmphyObjectTransform::ApplyScale(scene,*map,actual,d.generation,float(d.delta));return true;}\n if(std::abs(d.delta)<.01){status=\"No change\";return true;}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/TransformGizmo.h",
+      "old": "  if(l.rotation){\n   const double a=drag.start+amount*Pi/180;",
+      "neu": "  if(l.scaling){preview=l.tips[0];previewValid=true;}\n  else if(l.rotation){\n   const double a=drag.start+amount*Pi/180;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "    if(ImGui::RadioButton(\"Move\",!AmphyGizmo::rotate))AmphyGizmo::rotate=false;\n    ImGui::SameLine();\n    if(ImGui::RadioButton(\"Rotate\",AmphyGizmo::rotate))AmphyGizmo::rotate=true;",
+      "neu": "    if(ImGui::RadioButton(\"Move\",!AmphyGizmo::rotate&&!AmphyGizmo::scaleMode)){AmphyGizmo::rotate=false;AmphyGizmo::scaleMode=false;}\n    ImGui::SameLine();\n    if(ImGui::RadioButton(\"Rotate\",AmphyGizmo::rotate&&!AmphyGizmo::scaleMode)){AmphyGizmo::rotate=true;AmphyGizmo::scaleMode=false;}\n    ImGui::SameLine();\n    if(ImGui::RadioButton(\"Scale\",AmphyGizmo::scaleMode)){AmphyGizmo::rotate=false;AmphyGizmo::scaleMode=true;}"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "        if(AmphyGizmo::rotate)ImGui::InputFloat(\"Angle snap (deg)\",&AmphyGizmo::gridDegrees,1,15,\"%.0f\");",
+      "neu": "        if(AmphyGizmo::scaleMode)ImGui::TextDisabled(\"Scale snap: 0.1x\");\n        else if(AmphyGizmo::rotate)ImGui::InputFloat(\"Angle snap (deg)\",&AmphyGizmo::gridDegrees,1,15,\"%.0f\");"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "    ImGui::TextWrapped(AmphyGizmo::rotate?\"Rotate rings: one selected object, authored Euler angles.\":\"Move: world axes, single object or selected group.\");",
+      "neu": "    ImGui::TextWrapped(AmphyGizmo::scaleMode?\"Scale: one static GR2, uniform around its pivot.\":AmphyGizmo::rotate?\"Rotate rings: one selected object, authored Euler angles.\":\"Move: world axes, single object or selected group.\");"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "                const char* labels[3]={rotation?\"Pitch\":\"X\",rotation?\"Yaw\":\"Y\",rotation?\"Roll\":\"Z\"};",
+      "neu": "                const bool scaling=AmphyGizmo::scaleMode;\n                const char* labels[3]={scaling?\"Scale\":rotation?\"Pitch\":\"X\",rotation?\"Yaw\":\"Y\",rotation?\"Roll\":\"Z\"};"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "                    draw->AddTriangleFilled(tip,ImVec2(tip.x-ux*12-uy*5,tip.y-uy*12+ux*5),",
+      "neu": "                    if(scaling)draw->AddRectFilled(ImVec2(tip.x-6,tip.y-6),ImVec2(tip.x+6,tip.y+6),color);\n                    else draw->AddTriangleFilled(tip,ImVec2(tip.x-ux*12-uy*5,tip.y-uy*12+ux*5),"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
+      "old": "                    char text[96];snprintf(text,sizeof(text),\"%s  %+.1f %s (preview)\",labels[active],amount,rotation?\"deg\":\"cm\");",
+      "neu": "                    char text[96];if(scaling)snprintf(text,sizeof(text),\"Scale %.3fx (preview)\",amount);\n                    else snprintf(text,sizeof(text),\"%s  %+.1f %s (preview)\",labels[active],amount,rotation?\"deg\":\"cm\");"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/EditorPhysicsAbi.h",
+      "old": "static_assert(sizeof(PhysicsInstanceEdit)==68);",
+      "neu": "static_assert(sizeof(PhysicsInstanceEdit)==68);\n// Additive export, never pass this larger layout to the legacy ABI function.\nstruct PhysicsInstanceEditV2 { PhysicsInstanceEdit pose; float beforeScale=1.f,afterScale=1.f; };\nstatic_assert(sizeof(PhysicsInstanceEditV2)==76);\nusing BridgeLiveEditV2Fn=int(*)(void*,const PhysicsInstanceEditV2*,std::uint32_t,char*,std::uint32_t);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/EditorPhysicsBridge.h",
+      "old": "    bool LiveEdit(const PhysicsInstanceEdit* requests,std::uint32_t count,std::string& error) const {\n        const auto fn=m_module?reinterpret_cast<BridgeLiveEditFn>(GetProcAddress(m_module,\"AmphyEditorBridgeLiveEdit\")):nullptr;",
+      "neu": "    bool LiveEdit(const PhysicsInstanceEditV2* requests,std::uint32_t count,std::string& error) const {\n        const auto fn=m_module?reinterpret_cast<BridgeLiveEditV2Fn>(GetProcAddress(m_module,\"AmphyEditorBridgeLiveEditV2\")):nullptr;"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/Scene/SceneMap.h",
+      "old": "bool ModernSyncLive(unsigned long long before,AmphyEditor::PhysicsInstanceEdit* changes,unsigned count);",
+      "neu": "bool ModernSyncLive(unsigned long long before,AmphyEditor::PhysicsInstanceEditV2* changes,unsigned count);"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/Scene/SceneMap.cpp",
+      "old": "bool CSceneMap::ModernSyncLive(unsigned long long before,AmphyEditor::PhysicsInstanceEdit* changes,unsigned count){",
+      "neu": "bool CSceneMap::ModernSyncLive(unsigned long long before,AmphyEditor::PhysicsInstanceEditV2* changes,unsigned count){"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/Scene/SceneMap.cpp",
+      "old": "auto& r=changes[i];const float x=r.before[0],y=r.before[1];",
+      "neu": "auto& r=changes[i].pose;const float x=r.before[0],y=r.before[1];"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/Scene/SceneMap.cpp",
+      "old": "auto dll=AmphyEditor::ToolPath(L\"amphy-editor-physics-live.dll\");\n        if(dll.empty())dll=AmphyEditor::ToolPath(L\"amphy-editor-physics.dll\",L\"AMPHY_EDITOR_PHYSICS_DLL\");",
+      "neu": "auto dll=AmphyEditor::EnvPath(L\"AMPHY_EDITOR_PHYSICS_DLL\");"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapCompilerLauncher.h",
+      "old": "auto script=ToolPath(L\"compile-map-live.js\");\n    if(script.empty())script=ToolPath(L\"compile-map.js\",L\"AMPHY_EDITOR_MAP_SCRIPT\");",
+      "neu": "auto script=EnvPath(L\"AMPHY_EDITOR_MAP_SCRIPT\");"
+    }
+  ],
+  "files": [
+    {
+      "path": "M2PhysicsLib/include/M2Physics/InstanceScaling.h",
+      "content": "#pragma once\n#include \"AmphyCol.h\"\n#include <cmath>\n\nnamespace M2Physics::InstanceScaling {\n// Initial static-map contract, deliberately no mirror or nonuniform scale.\ninline constexpr float Minimum = 0.01f;\ninline constexpr float Maximum = 100.0f;\ninline bool Valid(float s) noexcept {\n  return std::isfinite(s) && s >= Minimum && s <= Maximum;\n}\ninline Vec3 Scale(const Vec3& v, float s) noexcept {\n  return {v.x*s, v.y*s, v.z*s};\n}\ninline Quaternion Multiply(const Quaternion& a, const Quaternion& b) noexcept {\n  return {a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,\n          a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,\n          a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,\n          a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z};\n}\ninline Vec3 Rotate(const Quaternion& q, const Vec3& v) noexcept {\n  const Quaternion r=Multiply(Multiply(q,{v.x,v.y,v.z,0}),{-q.x,-q.y,-q.z,q.w});\n  return {r.x,r.y,r.z};\n}\n// Shape-local offset is scaled about the asset pivot, not about world origin.\ninline AmphyCol::Transform Compose(const AmphyCol::Instance& instance,\n                                   const AmphyCol::Transform& child) noexcept {\n  const auto p=Rotate(instance.transform.rotation,Scale(child.translationCm,instance.uniformScale));\n  const auto& t=instance.transform.translationCm;\n  return {{t.x+p.x,t.y+p.y,t.z+p.z},Multiply(instance.transform.rotation,child.rotation)};\n}\ninline Vec3 Point(const AmphyCol::Instance& instance,const AmphyCol::Shape& shape,\n                  const Vec3& point,const Vec3& origin={}) noexcept {\n  const auto t=Compose(instance,shape.localTransform);\n  const auto p=Rotate(t.rotation,Scale(point,instance.uniformScale));\n  return {origin.x+t.translationCm.x+p.x,origin.y+t.translationCm.y+p.y,origin.z+t.translationCm.z+p.z};\n}\n}\n"
+    },
+    {
+      "path": "M2PhysicsLib/tests/InstanceScalingStandaloneTests.cpp",
+      "content": "#include \"M2Physics/InstanceScaling.h\"\n#include <cassert>\n#include <limits>\n#include <iostream>\nusing namespace M2Physics;\nint main(){\n const float h=std::sqrt(.5f);\n for(float s:{.5f,1.f,1.5f}){\n  AmphyCol::Instance i; i.uniformScale=s;i.transform={{1000,2000,3000},{0,0,h,h}};\n  AmphyCol::Shape sh;sh.localTransform={{100,0,10},{0,0,h,h}};\n  auto p=InstanceScaling::Point(i,sh,{20,30,40},{10,20,30});\n  assert(std::abs(p.x-(1010-20*s))<.001f);\n  assert(std::abs(p.y-(2020+70*s))<.001f);\n  assert(std::abs(p.z-(3030+50*s))<.001f);\n }\n for(float s:{0.f,-1.f,.001f,101.f,std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity()})assert(!InstanceScaling::Valid(s));\n assert(InstanceScaling::Valid(.01f)&&InstanceScaling::Valid(100.f));\n std::cout<<\"PASS: rotated shape, scaled pivot, fixed world origin, scale range\\n\";\n}\n"
+    },
+    {
+      "path": "M2PhysicsLib/tests/ObjectScaleLiveTests.cpp",
+      "content": "// GPL-3.0. Real Jolt regression: unchanged bodies retain handles, rejected\n// multi-instance operations never change the active geometry.\n#include \"M2Physics/PhysicsFacade.h\"\n#include <cmath>\n#include <iostream>\n#include <limits>\n#include <stdexcept>\nusing namespace M2Physics;\nnamespace A=M2Physics::AmphyCol;\nvoid check(bool v,const char* why){if(!v)throw std::runtime_error(why);}\nA::Scene fixture(){\n A::Scene s;s.name=\"live_instance_test\";s.cells.push_back({1,\"cell\"});\n A::Shape floor;floor.id=1;floor.kind=A::ShapeKind::Box;floor.dimensionsCm={4000,4000,20};\n floor.localTransform.translationCm={2000,2000,-10};\n A::Asset terrain;terrain.id=1;terrain.name=\"terrain\";terrain.shapes.push_back(floor);\n A::Shape upper;upper.id=1;upper.kind=A::ShapeKind::Box;upper.dimensionsCm={200,100,20};\n upper.localTransform.translationCm={150,0,90};\n A::Asset prop;prop.id=2;prop.name=\"same_asset\";prop.shapes.push_back(upper);\n s.assets={terrain,prop};\n s.instances.push_back({1,1,1,{}});\n s.instances.push_back({2,2,1,{{500,500,0},{}}});\n s.instances.push_back({3,2,1,{{1500,500,0},{}}});\n return s;\n}\nint main(){\n try{\n  std::string error;auto scene=fixture();std::vector<std::byte> bytes;A::FileInfo file;\n  check(A::Write(scene,bytes,&error),\"fixture write\");\n  check(A::Read(bytes,scene,&file,&error),\"fixture read\");\n  MapPhysicsManifest m;m.mapIndex=9001;m.assetMajor=file.major;m.assetMinor=file.minor;\n  m.sceneHash=file.sceneHash;m.initialCellIds={1};\n  RuntimePhysicsFacade facade;\n  check(facade.ConfigureTestMap(9001,&error),\"configure\");\n  check(facade.BeginActivation(m,file,scene,1,&error),\"activation\");\n  check(facade.CommitInitialCells(1,&error),\"cells\");\n  auto hit=[&](float x,float y,float z){\n   const auto result=facade.GetReadyWorld()->RayCast({x,y,1000},{0,0,-2000},QueryMask::Ground);\n   check(result.hit&&std::abs(result.position.z-z)<.25f,\"unexpected ray height\");\n   return result.body.value;\n  };\n  auto* world=facade.GetReadyWorld();const auto floor=hit(100,100,0);\n  const auto a=hit(650,500,100),b=hit(1650,500,100);\n  check(a!=b&&a!=floor&&b!=floor,\"initial identity\");\n  EditorStaticInstanceEdit move;move.id=2;move.transform={{500,500,200},{}};\n  EditorStaticInstanceEdit bad=move;bad.id=999;\n  check(!facade.EditStaticInstances({move,bad},1,&error),\"unknown id accepted\");\n  check(!facade.EditStaticInstances({move,move},1,&error),\"duplicate accepted\");\n  check(!facade.EditStaticInstances({move},2,&error),\"stale generation accepted\");\n  bad=move;bad.transform.rotation={0,0,0,0};\n  check(!facade.EditStaticInstances({bad},1,&error),\"invalid rotation accepted\");\n  check(hit(650,500,100)==a&&hit(1650,500,100)==b,\"failed edits mutated bodies\");\n  check(facade.EditStaticInstances({move},1,&error),\"move failed\");\n  check(facade.GetReadyWorld()==world,\"world rebuilt\");\n  hit(650,500,300);\n  check(hit(1650,500,100)==b&&hit(100,100,0)==floor,\"unrelated handles replaced\");\n  move.transform.rotation={0,0,.70710678118f,.70710678118f};\n  check(facade.EditStaticInstances({move},1,&error),\"rotation failed\");\n  hit(650,500,0);hit(500,650,300);\n  check(hit(1650,500,100)==b,\"rotation modified duplicate\");\n  // Scale at the rotated local pivot without rebuilding the world.\n  for(float scale:{0.5f,1.5f,1.0f}){\n   move.uniformScale=scale;\n   check(facade.EditStaticInstances({move},1,&error),\"scale edit failed\");\n   hit(500,500+150*scale,200+100*scale);\n   check(hit(1650,500,100)==b&&hit(100,100,0)==floor,\"scale replaced unrelated bodies\");\n  }\n  move.uniformScale=1.5f;\n  check(facade.EditStaticInstances({move},1,&error),\"scale setup failed\");\n  move.uniformScale.reset();move.transform.translationCm.z=250;\n  check(facade.EditStaticInstances({move},1,&error),\"legacy move lost scale\");\n  hit(500,725,400);\n  const auto scaledHandle=hit(500,725,400);\n  bad=move;bad.uniformScale=std::numeric_limits<float>::quiet_NaN();\n  check(!facade.EditStaticInstances({bad},1,&error),\"NaN scale accepted\");\n  check(hit(500,725,400)==scaledHandle,\"invalid scale changed collision\");\n  move.uniformScale=1.f;move.transform.translationCm.z=200;\n  check(facade.EditStaticInstances({move},1,&error),\"reset scale failed\");\n  EditorStaticInstanceEdit remove;remove.id=2;remove.remove=true;\n  check(facade.EditStaticInstances({remove},1,&error),\"remove failed\");\n  check(hit(500,650,0)==floor&&hit(1650,500,100)==b,\"remove affected wrong body\");\n  check(!facade.EditStaticInstances({remove},1,&error),\"deleted id reused\");\n  check(facade.GetLoadedBodyCount()==2,\"body leak\");\n  A::Instance added{4,2,1,{{2000,500,50},{}}};\n  added.uniformScale=1.5f;\n  check(facade.AddEditorStaticInstance(added,nullptr,1,&error),\"cached asset insertion\");\n  hit(2225,500,200);\n  check(hit(1650,500,100)==b&&hit(100,100,0)==floor,\"insertion replaced unrelated bodies\");\n  check(!facade.AddEditorStaticInstance(added,nullptr,1,&error),\"duplicate insertion accepted\");\n  auto extra=scene.assets[1];extra.id=3;extra.name=\"new_asset\";\n  A::Instance newInstance{5,3,1,{{2500,500,200},{}}};\n  auto invalid=extra;invalid.shapes[0].dimensionsCm={-1,100,20};\n  check(!facade.AddEditorStaticInstance(newInstance,&invalid,1,&error),\"invalid asset accepted\");\n  check(hit(2650,500,0)==floor,\"failed insert changed scene\");\n  check(facade.AddEditorStaticInstance(newInstance,&extra,1,&error),\"new asset insertion\");\n  hit(2650,500,300);\n  check(hit(1650,500,100)==b&&facade.GetReadyWorld()==world,\"new asset rebuilt world\");\n  check(facade.GetLoadedBodyCount()==4,\"insertion body count\");\n  check(facade.UnloadCell(1,1),\"unload\");\n  check(facade.LoadCell(1,1,&error),\"reload\");\n  hit(500,650,0);hit(1650,500,100);\n  hit(2225,500,200);hit(2650,500,300);\n  check(facade.GetLoadedBodyCount()==4,\"deleted body resurrected or inserted body lost\");\n  std::cout<<\"Live insertion, replacement, rotation, deletion, rejection, unchanged body IDs and reload passed\\n\";\n  return 0;\n }catch(const std::exception& e){std::cerr<<e.what()<<'\\n';return 1;}\n}\n"
+    },
+    {
+      "path": "metin2_client/Srcs/Client/EterBase/ObjectScaleRecord.h",
+      "content": "#pragma once\n#include <bit>\n#include <charconv>\n#include <cmath>\n#include <cstdint>\n#include <string>\n#include <string_view>\n#include <vector>\n#include <sstream>\n#include <locale>\n#include <array>\n\nnamespace amphy_object_scale {\ninline constexpr std::string_view Tag = \"scale32=\";\ninline bool Valid(float value) noexcept {\n    return std::isfinite(value) && value >= 0.01f && value <= 100.0f;\n}\n// Exact IEEE binary32 bits avoid locale and decimal double-rounding differences.\ninline bool Decode(std::string_view token, float& value) noexcept {\n    if (!token.starts_with(Tag) || token.size() != Tag.size() + 8) return false;\n    std::uint32_t bits = 0;\n    for (char c : token.substr(Tag.size())) {\n        unsigned digit;\n        if (c >= '0' && c <= '9') digit = unsigned(c - '0');\n        else if (c >= 'a' && c <= 'f') digit = unsigned(c - 'a') + 10;\n        else return false;\n        bits = (bits << 4) | digit;\n    }\n    const float decoded = std::bit_cast<float>(bits);\n    if (!Valid(decoded)) return false;\n    value = decoded;\n    return true;\n}\ninline std::string Encode(float value) {\n    if (!Valid(value)) return {};\n    std::string token(Tag);\n    const auto bits = std::bit_cast<std::uint32_t>(value);\n    for (int shift = 28; shift >= 0; shift -= 4)\n        token += \"0123456789abcdef\"[(bits >> shift) & 15u];\n    return token;\n}\nstruct Tail {\n    float scale = 1.0f;\n    std::vector<unsigned> portals;\n};\n// Called for versioned records only. One final scale token, never a portal.\ninline bool ParseTail(const std::vector<std::string>& values, std::size_t first,\n                      unsigned maxPortals, Tail& result) {\n    result = {};\n    if (first > values.size()) return false;\n    Tail parsed;\n    for (std::size_t i = first; i < values.size(); ++i) {\n        const std::string_view token(values[i]);\n        if (token.starts_with(Tag)) {\n            if (i + 1 != values.size() || !Decode(token, parsed.scale)) return false;\n        } else {\n            unsigned portal = 0;\n            const auto r = std::from_chars(token.data(), token.data() + token.size(), portal);\n            if (r.ec != std::errc{} || r.ptr != token.data() + token.size() ||\n                !portal || portal > 255 || parsed.portals.size() >= maxPortals) return false;\n            parsed.portals.push_back(portal);\n        }\n    }\n    result = parsed;\n    return true;\n}\n\nstruct Record {\n    std::array<float,3> position{};\n    std::uint32_t crc=0;\n    std::array<float,3> ypr{};\n    float heightBias=0;\n    Tail tail;\n};\ninline bool ParseNumber(std::string_view token,float& value,bool integral=false) {\n    if (token.empty()) return false;\n    if (token.front()=='+') token.remove_prefix(1);\n    if (token.empty()) return false;\n    const auto r=std::from_chars(token.data(),token.data()+token.size(),value);\n    return r.ec==std::errc{} && r.ptr==token.data()+token.size() &&\n        std::isfinite(value) && std::abs(value)<=1e8f &&\n        (!integral || std::trunc(value)==value);\n}\ninline bool ParseUnsigned(std::string_view token,std::uint32_t& value) {\n    if(token.empty()) return false;\n    const auto r=std::from_chars(token.data(),token.data()+token.size(),value);\n    return r.ec==std::errc{} && r.ptr==token.data()+token.size();\n}\ninline bool ParseRecord(const std::vector<std::string>& values,unsigned maxPortals,Record& result) {\n    if(values.size()<6) return false;\n    Record r;\n    for(unsigned i=0;i<3;++i)if(!ParseNumber(values[i],r.position[i]))return false;\n    if(!ParseUnsigned(values[3],r.crc)||!ParseNumber(values[5],r.heightBias))return false;\n    std::string_view angles(values[4]);\n    const auto first=angles.find('#');\n    if(first==std::string_view::npos){\n        if(!ParseNumber(angles,r.ypr[2],true))return false;\n    }else{\n        const auto second=angles.find('#',first+1);\n        if(second==std::string_view::npos||angles.find('#',second+1)!=std::string_view::npos||\n           !ParseNumber(angles.substr(0,first),r.ypr[0],true)||\n           !ParseNumber(angles.substr(first+1,second-first-1),r.ypr[1],true)||\n           !ParseNumber(angles.substr(second+1),r.ypr[2],true))return false;\n    }\n    if(!ParseTail(values,6,maxPortals,r.tail))return false;\n    result=std::move(r);return true;\n}\ninline std::string Trim(std::string s){\n    const auto begin=s.find_first_not_of(\" \\t\\r\");\n    if(begin==std::string::npos)return {};\n    return s.substr(begin,s.find_last_not_of(\" \\t\\r\")-begin+1);\n}\ninline std::string LowerAscii(std::string s){\n    for(char& c:s)if(c>='A'&&c<='Z')c=char(c+('a'-'A'));\n    return s;\n}\n// The versioned map parser rejects duplicate/extra headers or records\n// rather than inheriting the generic legacy token map's first-key wins.\ninline bool ParseFile(std::string_view source,unsigned maxPortals,std::vector<Record>& result){\n    if(source.size()>16u*1024u*1024u)return false;\n    if(source.starts_with(\"\\xef\\xbb\\xbf\"))source.remove_prefix(3);\n    std::istringstream in{std::string(source)};in.imbue(std::locale::classic());\n    std::string row;\n    auto next=[&](){while(std::getline(in,row)){row=Trim(std::move(row));if(!row.empty())return true;}return false;};\n    if(!next()||row!=\"AreaDataFile\"||!next()||row!=\"ObjectScaleVersion 1\")return false;\n    std::vector<Record> parsed;\n    while(next()){\n        std::istringstream countLine(row);countLine.imbue(std::locale::classic());\n        std::string word,countToken,extra;\n        if((countLine>>word)&&LowerAscii(word)==\"objectcount\"){\n            std::uint32_t count=0;\n            if(!(countLine>>countToken)||countLine>>extra||!ParseUnsigned(countToken,count)||count!=parsed.size()||next()||in.bad())return false;\n            result=std::move(parsed);return true;\n        }\n        auto id=std::to_string(parsed.size());if(id.size()<3)id.insert(0,3-id.size(),'0');\n        if(parsed.size()>=100000||LowerAscii(row)!=\"start object\"+id)return false;\n        std::vector<std::string> values;\n        bool ended=false;\n        while(next()){\n            if(LowerAscii(row)==\"end object\"){ended=true;break;}\n            std::istringstream tokens(row);tokens.imbue(std::locale::classic());\n            for(std::string token;tokens>>token;){\n                if(values.size()>=7+maxPortals)return false;\n                values.push_back(std::move(token));\n            }\n        }\n        Record r;\n        if(!ended||!ParseRecord(values,maxPortals,r))return false;\n        parsed.push_back(std::move(r));\n    }\n    return false;\n}\n}\n"
+    },
+    {
+      "path": "tools/tests/object-scale-record-test.cpp",
+      "content": "#include \"ObjectScaleRecord.h\"\n#include <cassert>\n#include <iostream>\nusing namespace amphy_object_scale;\nint main() {\n    for (float v : {0.01f,0.5f,1.0f,1.5f,100.0f}) {\n        float out=0; assert(Decode(Encode(v),out)&&out==v);\n    }\n    assert(Encode(1.5f)==\"scale32=3fc00000\");\n    for (const auto* s : {\"scale32=00000000\",\"scale32=bf800000\",\"scale32=7f800000\",\"scale32=7fc00000\",\"scale32=3f8\",\"scale32=3F800000\",\"scale32=42ca0000\",\"scale32=3a83126f\"}) {\n        float v=1; assert(!Decode(s,v)&&v==1);\n    }\n    Tail t;\n    assert(ParseTail({\"7\",\"255\",\"scale32=3fc00000\"},0,2,t)&&t.scale==1.5f&&t.portals==std::vector<unsigned>({7,255}));\n    assert(ParseTail({\"7\"},0,2,t)&&t.scale==1.0f);\n    assert(!ParseTail({\"scale32=3fc00000\",\"7\"},0,2,t));\n    assert(!ParseTail({\"scale32=3fc00000\",\"scale32=3f800000\"},0,2,t));\n    assert(!ParseTail({\"7\",\"8\",\"9\"},0,2,t));\n    assert(!ParseTail({\"256\"},0,2,t));\n    assert(!ParseTail({\"0\"},0,2,t));\n    std::vector<Record> records;\n    const std::string map=\"AreaDataFile\\nObjectScaleVersion 1\\nStart Object000\\n100 -200 300\\n4294967295\\n90#0#0\\n12.5\\n7 255\\nscale32=3fc00000\\nEnd Object\\nObjectCount 1\\n\";\n    assert(ParseFile(map,8,records)&&records.size()==1&&records[0].crc==4294967295u&&records[0].ypr[0]==90&&records[0].tail.scale==1.5f);\n    assert(!ParseFile(map+\"ObjectCount 1\\n\",8,records));\n    assert(!ParseFile(\"AreaDataFile\\nObjectScaleVersion 1\\nObjectScaleVersion 1\\nObjectCount 0\\n\",8,records));\n    auto bad=map;bad.replace(bad.find(\"90#0#0\"),6,\"90.5#0#0\");assert(!ParseFile(bad,8,records));\n    bad=map;bad.replace(bad.find(\"100 -200\"),8,\"NaN -200\");assert(!ParseFile(bad,8,records));\n    assert(records.size()==1&&records[0].tail.scale==1.5f);\n    std::cout << \"PASS: exact scale32 roundtrip, portal separation, invalid values and duplicate/order checks\\n\";\n}\n"
+    }
+  ]
+}

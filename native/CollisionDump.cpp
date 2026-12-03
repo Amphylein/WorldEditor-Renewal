@@ -45,7 +45,7 @@ void Dump(const std::filesystem::path& input) {
  out<<",\"instances\":";
  Array(out,scene.instances,[&](const auto& i){
   out<<"{\"id\":"<<i.id<<",\"asset\":"<<i.assetId<<",\"cell\":"<<i.cellId<<",\"transform\":";
-  Transform(out,i.transform);out<<'}';
+  Transform(out,i.transform);out<<",\"scale\":"<<i.uniformScale<<'}';
  });
  out<<"}\n";
  if(!out)throw std::runtime_error("output write failed");

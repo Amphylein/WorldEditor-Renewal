@@ -58,3 +58,34 @@ map.instances live edit index. This is a local-test package path only;
 never point old client/WE binaries at scaled maps. Whole-map admission,
 strict generic text parsing, property-type verification in compiler,
 staged installers, UI, live collision and Windows/Jolt tests remain open.
+
+## Live index and ABI v2
+
+The compiler emits a hash-bound v2 index for scaled maps, recording exact
+scale32 per colliding object; unit maps keep v1. The native bridge validates
+each row against loaded collision and requires a unique CRC/cell/pose/scale
+match. V2 live edits call the shared transaction, update the index only on
+success, and preserve the old ABI's size. Legacy live callers are rejected
+on a scaled scene. Scaled moving platforms and non-unit reusable sidecars
+are refused. This is still a static-object experimental path. Full Windows
+build and runtime acceptance are pending.
+
+## Staged editor source candidate
+
+Run tools/install-native-object-scale.js against the isolated, already staged
+AC_work-editor-test checkout, first with --check. It applies the minimal
+scale-related source changes from the pinned AC branch onto the existing
+live-editor backend and retains unrelated patches (adaptive stairs,
+platforms, terrain). Anchor mismatch aborts before writing. A backup is
+created before mutation. The installer intentionally needs the existing
+object transforms/gizmo/live physics overlays. It does not restage or
+replace the current editor sources wholesale.
+
+The selected-object inspector has an absolute uniform factor, reset and
+multi-selection. A new single-object scale gizmo previews the factor and
+applies one undo transaction on release. The selection includes scale,
+and live edit v2 binds before/after scale to the existing pose. A failed
+live update invalidates the prepared scene; a full compile is required
+before play. The renderer and static collision are not yet Windows-tested.
+Moving/animated objects remain unsupported. Placement randomization and
+canonical WoW export remain separate acceptance work.

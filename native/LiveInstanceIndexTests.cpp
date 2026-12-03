@@ -26,6 +26,12 @@ int main(){
  assert(!read(head+"1\n3 4294967296 3 1\n"));
  assert(!read("AMPHYINSTANCES 1 "+scene+" "+std::string(64,'c')+" 2 1 0\n"));
  assert(index.rows.size()==3);
+ const std::string v2="AMPHYINSTANCES 2 "+scene+" "+hash+" 2 1 ";
+ assert(read(v2+"2\n3 123 3 1 scale32=3f000000\n4 123 3 2 scale32=3fc00000\n"));
+ assert(index.version==2&&index.rows[0].scale==.5f&&index.rows[1].scale==1.5f);
+ assert(!read(v2+"1\n3 123 3 1\n"));
+ assert(!read(v2+"1\n3 123 3 1 scale32=7fc00000\n"));
+ assert(!read(head+"1\n3 123 3 1 scale32=3f800000\n"));
  const float pose[]={500,1000,-12345,0,0,0,1};
  const float reflected[]={500,1000,-12345,0,0,0,-1};
  const float close[]={500.125f,1000,-12345,0,0,0,1};

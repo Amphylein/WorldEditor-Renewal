@@ -25,6 +25,10 @@ struct PhysicsInstanceEdit {
     float before[7],after[7];
 };
 static_assert(sizeof(PhysicsInstanceEdit)==68);
+// Additive export, never pass this larger layout to the legacy ABI function.
+struct PhysicsInstanceEditV2 { PhysicsInstanceEdit pose; float beforeScale=1.f,afterScale=1.f; };
+static_assert(sizeof(PhysicsInstanceEditV2)==76);
+using BridgeLiveEditV2Fn=int(*)(void*,const PhysicsInstanceEditV2*,std::uint32_t,char*,std::uint32_t);
 using BridgeAddTrackedFn=int(*)(void*,const wchar_t*,std::uint32_t,const float*,const float*,std::uint32_t,char*,std::uint32_t);
 using BridgeWorldReadyFn=int(*)(void*);
 using BridgeLiveReadyFn=int(*)(void*);

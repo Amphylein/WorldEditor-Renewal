@@ -26,8 +26,9 @@ async function main(){
   const args=[map,path.join(root,'property'),root,generated];
   try{const st=await fs.lstat(explicit);if(!st.isFile()||st.isSymbolicLink())throw Error('Invalid explicit bindings');args.push(explicit);}
   catch(e){if(e.code!=='ENOENT')throw e;}
-  await run('generate-bindings.js',args,log);
-  await run('compile-map.js',[compiler,map,generated,out],log);
+  const flags=process.env.AMPHY_EDITOR_OBJECT_SCALE==='1'?['--experimental-object-scale']:[];
+  await run('generate-bindings.js',[...args,...flags],log);
+  await run('compile-map.js',[compiler,map,generated,out,...flags],log);
   if(!(await fs.stat(path.join(out,'manifest.json'))).isFile())throw Error('Missing build manifest');
   try{await fs.lstat(path.join(out,'INCOMPLETE'));throw Error('Build marked INCOMPLETE');}
   catch(e){if(e.code!=='ENOENT')throw e;}

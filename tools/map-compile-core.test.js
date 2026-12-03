@@ -43,3 +43,7 @@ assert.equal(c.placementPlan('fixture',gridSize,assets,[row]),'AMPHYMAPPLAN 1 fi
 assert.equal(c.placementPlan('fixture',gridSize,assets,[[...row.slice(0,8),.5],row,[...row.slice(0,8),1.5]]),'AMPHYMAPPLAN 2 fixture 1 1 1 3\nrender\n1 500 600 100 0 0 0 1 0.5\n1 500 600 100 0 0 0 1 1\n1 500 600 100 0 0 0 1 1.5\n');
 assert.throws(()=>c.placementPlan('fixture',gridSize,assets,[[...row.slice(0,8),0]]),/Invalid placement/);
 console.log('PASS: versioned object scale records, portal separation, opt-in and v1/v2 plan');
+
+assert.equal(c.objects(scaled.replace('90.000000','90'),{allowObjectScale:true})[0].ypr[0],90);
+const rounding=scaled.replace('100 -200 300','100 -200 131072.01').replace('12.5','0.01');
+assert.equal(c.objects(rounding,{allowObjectScale:true})[0].z,Math.fround(Math.fround(131072.01)+Math.fround(.01)));

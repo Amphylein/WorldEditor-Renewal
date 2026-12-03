@@ -2,6 +2,7 @@
 #pragma once
 #include "MapInputs.h"
 #include <array>
+#include <bit>
 #include <charconv>
 #include <utility>
 #include <cmath>
@@ -10,9 +11,9 @@
 #include <set>
 #include <vector>
 namespace AmphyEditor {
-struct LiveInstanceRow { std::uint32_t id=0,crc=0,asset=0,cell=0; };
+struct LiveInstanceRow { std::uint32_t id=0,crc=0,asset=0,cell=0; float scale=1.f; };
 struct LiveInstanceIndex {
- unsigned width=0,height=0;
+ unsigned width=0,height=0,version=1;
  std::vector<LiveInstanceRow> rows;
 };
 inline bool ReadLiveUnsigned(std::istream& in,std::uint32_t& value){
@@ -21,20 +22,35 @@ inline bool ReadLiveUnsigned(std::istream& in,std::uint32_t& value){
  const auto result=std::from_chars(token.data(),token.data()+token.size(),value);
  return result.ec==std::errc{}&&result.ptr==token.data()+token.size();
 }
+inline bool ReadLiveScale(std::istream& in,float& scale){
+ std::string token;
+ if(!(in>>token)||token.size()!=16||token.compare(0,8,"scale32="))return false;
+ std::uint32_t bits=0;
+ for(unsigned i=8;i<16;++i){
+  const char c=token[i];
+  if(c>='0'&&c<='9')bits=(bits<<4)|unsigned(c-'0');
+  else if(c>='a'&&c<='f')bits=(bits<<4)|unsigned(c-'a'+10);
+  else return false;
+ }
+ const float value=std::bit_cast<float>(bits);
+ if(!std::isfinite(value)||value<0.01f||value>100.f)return false;
+ scale=value;return true;
+}
 inline bool ReadLiveInstanceIndex(std::istream& in,const MapInputs& inputs,const std::string& inputHash,LiveInstanceIndex& output){
  in.imbue(std::locale::classic());
  std::string magic,scene,source;unsigned version=0,width=0,height=0,count=0;
  if(!(in>>magic>>version>>scene>>source>>width>>height>>count)||
-    magic!="AMPHYINSTANCES"||version!=1||scene!=inputs.sceneHash||source!=inputHash||
+    magic!="AMPHYINSTANCES"||(version!=1&&version!=2)||scene!=inputs.sceneHash||source!=inputHash||
     !IsHexHash(scene)||!IsHexHash(source)||width!=inputs.width||height!=inputs.height||
     !width||!height||width>64||height>64||width*height>64||count>100000)return false;
- LiveInstanceIndex next;next.width=width;next.height=height;
+ LiveInstanceIndex next;next.width=width;next.height=height;next.version=version;
  next.rows.reserve(count);std::map<std::uint32_t,std::uint32_t> crcAssets,assetCrcs;
  const auto sectors=width*height;
  for(unsigned i=0;i<count;++i){
   LiveInstanceRow r;
   if(!ReadLiveUnsigned(in,r.id)||!ReadLiveUnsigned(in,r.crc)||!ReadLiveUnsigned(in,r.asset)||!ReadLiveUnsigned(in,r.cell)||r.id!=sectors+i+1||!r.crc||
      r.asset<=sectors||r.asset>sectors+10000||!r.cell||r.cell>sectors)return false;
+  if(version==2&&!ReadLiveScale(in,r.scale))return false;
   const auto a=crcAssets.emplace(r.crc,r.asset),b=assetCrcs.emplace(r.asset,r.crc);
   if(a.first->second!=r.asset||b.first->second!=r.crc)return false;
   next.rows.push_back(r);

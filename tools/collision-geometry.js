@@ -26,12 +26,14 @@ function buildLines(scene,maxLines=LIMIT){
  const bounds={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
  for(const i of scene.instances){
   if(!Number.isSafeInteger(i.id)||ids.has(i.id)||!assets.has(i.asset))throw Error('Invalid instance');
+  const scale=i.scale??1;
+  if(!Number.isFinite(scale)||scale<Math.fround(.01)||scale>100)throw Error('Invalid instance scale');
   ids.add(i.id);counts.instances++;
   for(const s of assets.get(i.asset).shapes){
    const role=({1:'ground',2:'blocker',3:'both'})[s.flags];
    if(!role)throw Error('Unsupported static collision role: '+s.flags);
    counts.shapes++;
-   const world=p=>transform(i.transform,transform(s.transform,p));
+   const world=p=>transform(i.transform,transform(s.transform,p).map(v=>v*scale));
    function edge(a,b){
     if(++counts.lines>maxLines)throw Error('Preview line budget exceeded; choose a smaller scene');
     const points=[world(a),world(b)];

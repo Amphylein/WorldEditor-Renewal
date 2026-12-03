@@ -1161,7 +1161,7 @@ bool CAreaAccessor::CanSetMapObjectScale(DWORD index, float scale)
     TObjectData* data=nullptr;TObjectInstance* instance=nullptr;
     return amphy_object_scale::Valid(scale) && GetObjectPointer(index,&data) && data &&
         GetInstancePointer(index,&instance) && instance &&
-        instance->dwType==prt::PROPERTY_TYPE_BUILDING && instance->pThingInstance;
+        instance->dwType==prt::PROPERTY_TYPE_BUILDING && instance->pThingInstance && !instance->pThingInstance->IsMotionThing();
 }
 bool CAreaAccessor::SetMapObjectScale(DWORD index, float scale)
 {

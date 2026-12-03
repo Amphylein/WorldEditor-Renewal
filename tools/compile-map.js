@@ -3,7 +3,7 @@
 'use strict';
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const {execFile}=require('node:child_process'),{promisify}=require('node:util');
-const {settings,sectorName,objects,decodeAttr,treeValues,heights,seam,mapRotation,placementPlan,SECTOR}=require('./map-compile-core');
+const {settings,sectorName,objects,decodeAttr,treeValues,heights,seam,mapRotation,placementPlan,encodeScaleToken,SECTOR}=require('./map-compile-core');
 const {fingerprint}=require('./map-input-fingerprint');
 const run=promisify(execFile);
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -43,6 +43,7 @@ function validateBindings(config){
  if(config.unresolved!==undefined&&(!Array.isArray(config.unresolved)||config.unresolved.length))throw Error('Resolve every unresolved property and remove the unresolved catalogue before compile');
  for(const [key,value] of Object.entries(config.assets)){
   if(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>4294967295||!value||typeof value!=='object')throw Error('Invalid CRC binding');
+  if(value.allowUniformScale!==undefined&&typeof value.allowUniformScale!=='boolean')throw Error('Invalid allowUniformScale binding');
   if(value.nonColliding===true){
    if(value.collision!==undefined||typeof value.reason!=='string'||!value.reason.trim())throw Error('Noncolliding asset requires an explicit reason and no collision');
   }else if(typeof value.collision!=='string'||!value.collision.toLowerCase().endsWith('.amphycol')||!['render','map-local'].includes(value.basis))throw Error('Asset requires .amphycol path and explicit basis');
@@ -88,7 +89,7 @@ async function prepare(root,bindings,configDir,stage,{allowObjectScale=false}={}
    placed.push([assetId,item.x,-item.y,item.z,...mapRotation(item.ypr),scale]);
    // Match the exact ID/cell assignment in native/MapCompile.cpp.
    const cell=Math.floor(Math.fround(-item.y)/SECTOR)*s.width+Math.floor(Math.fround(item.x)/SECTOR)+1;
-   liveRows.push([sectors+placed.length,item.crc,sectors+assetId,cell]);
+   liveRows.push([sectors+placed.length,item.crc,sectors+assetId,cell,scale]);
   }
  }
  const plan=placementPlan(mapName,s,assets,placed);
@@ -105,8 +106,9 @@ async function prepare(root,bindings,configDir,stage,{allowObjectScale=false}={}
  return {mapName,settings:s,assets,liveRows,objects:allObjects,scaledObjects,collisionMinor:placed.some(p=>p[8]!==1)?1:0,collisionInstances:placed.length,nonColliding:[...skips].map(([crc,count])=>({crc,count,reason:bindings.assets[String(crc)].reason}))};
 }
 async function main(){
- const args=process.argv.slice(2),allowObjectScale=args.at(-1)==='--experimental-object-scale';
- if(allowObjectScale)args.pop();
+ const args=process.argv.slice(2),scaleFlag=args.at(-1)==='--experimental-object-scale';
+ if(scaleFlag)args.pop();
+ const allowObjectScale=scaleFlag||process.env.AMPHY_EDITOR_OBJECT_SCALE==='1';
  if(args.length!==4)throw Error('Usage: node tools/compile-map.js native-exe saved-map-folder collision-bindings.json NEW-output-folder [--experimental-object-scale]');
  if(process.platform==='win32'&&path.extname(args[0]).toLowerCase()!=='.exe')throw Error('Expected native compiler exe');
  const exe=await fs.realpath(args[0]),source=await fs.realpath(args[1]),configFile=await fs.realpath(args[2]);
@@ -140,10 +142,10 @@ async function main(){
   const liveRows=info.liveRows;delete info.liveRows;
   if(result.instances!==info.settings.width*info.settings.height+liveRows.length)throw Error('Native instance count mismatch');
   // Editor-only optional index; no change to AMPHYCOL or server package.
-  const instanceIndex=['AMPHYINSTANCES 1 '+result.sceneHash+' '+digest(mapInputs)+' '+info.settings.width+' '+info.settings.height+' '+liveRows.length,
-    ...liveRows.map(row=>row.join(' '))].join('\n')+'\n';
-  // Old live index does not bind scale; do not advertise live edits.
-  if(!info.scaledObjects)await fs.writeFile(path.join(client,'map.instances'),instanceIndex,{flag:'wx'});
+  const version=info.scaledObjects?2:1;
+  const instanceIndex=['AMPHYINSTANCES '+version+' '+result.sceneHash+' '+digest(mapInputs)+' '+info.settings.width+' '+info.settings.height+' '+liveRows.length,
+    ...liveRows.map(row=>(version===2?[...row.slice(0,4),encodeScaleToken(row[4])]:row.slice(0,4)).join(' '))].join('\n')+'\n';
+  await fs.writeFile(path.join(client,'map.instances'),instanceIndex,{flag:'wx'});
   const manifest={version:1,scope:'local-test-map-package',mapIndex:9001,...info,native:result,
    coordinateBasis:'map-local-cm-z-up',worldOrigin:[info.settings.baseX,info.settings.baseY,0],
    collisionSha256:digest(collision),serverAttrSha256:digest(attr),attributePolicy:cfg.attributePolicy,
@@ -151,7 +153,7 @@ async function main(){
    'Client GR2/DDS/property resources remain external; no pack or spawn/index generation.',
    'All collision cells activated together; streaming and gameplay acceptance pending.',
    'Current client/server support only isolated map 9001; no production deployment.',
-   ...(info.scaledObjects?['EXPERIMENTAL: scaled objects require matched visual and collision runtimes; live editing/index disabled.']:[])]};
+   ...(info.scaledObjects?['EXPERIMENTAL: scaled objects require matched visual and collision runtimes; scale-aware live index v2.']:[])]};
   await fs.rm(stage,{recursive:true,force:true});
   await fs.writeFile(path.join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
   await fs.unlink(marker);completed=true;

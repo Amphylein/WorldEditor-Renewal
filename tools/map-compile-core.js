@@ -76,7 +76,7 @@ function objects(text,{allowObjectScale=false}={}){
   // Current game Area.cpp uses atoi and drops last char of yaw token.
   // Reject fractional or incompatible tokens instead of silently diverging.
   if(angles.some(v=>!Number.isInteger(v)))throw Error('Fractional rotation needs matching client loader correction');
-  if(rotation.length===3&&Number.parseInt(rotation[0].slice(0,-1),10)!==angles[0])throw Error('Yaw token incompatible with current client parser; resave in editor');
+  if(!versioned&&rotation.length===3&&Number.parseInt(rotation[0].slice(0,-1),10)!==angles[0])throw Error('Yaw token incompatible with current client parser; resave in editor');
   const ypr=angles.length===1?[0,0,angles[0]]:angles;
   const bias=number(values[5],'height bias');
   const tail=values.slice(6);let scale=1,portals=0;
@@ -91,7 +91,9 @@ function objects(text,{allowObjectScale=false}={}){
     integer(token,'portal',1,255);
    }
   }
-  out.push({x,y,z:z+bias,crc,ypr,...(allowObjectScale?{scale}:{})});
+  // Versioned records use float fields and float addition in the native loader.
+  const pos=versioned?{x:Math.fround(x),y:Math.fround(y),z:Math.fround(Math.fround(z)+Math.fround(bias))}:{x,y,z:z+bias};
+  out.push({...pos,crc,ypr,...(allowObjectScale?{scale}:{})});
  }
  throw Error('Missing ObjectCount');
 }
