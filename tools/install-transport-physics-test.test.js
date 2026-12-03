@@ -62,3 +62,26 @@ test('CRLF',()=>verify(liveBridge.replace(/\n/g,'\r\n'),scene.replace(/\n/g,'\r\
 test('mixed line endings',()=>verify(liveBridge,scene.replace(/\n/g,(_,i)=>i%2?'\n':'\r\n')));
 test('missing spawn anchor refused',()=>assert.throws(()=>patchFiles(source(liveBridge,scene.replace('if(!m_physicsBridge.PlayStart(origin,delta,m_playState))','if(false)'))),/PlayStart failure block/));
 test('missing presentation anchor refused',()=>assert.throws(()=>patchFiles(source(liveBridge,scene.replace('m_playDisplay.z=m_playPrevious.z+(m_playState.z-m_playPrevious.z)*alpha;',''))),/interpolation/));
+
+test('native cleanup before reset remains exactly once',()=>{
+ const altered=scene.replace('    m_playActive=false;m_playAccumulator=0;\n    StopNativePlatforms();','    StopNativePlatforms();\n    m_playActive=false;m_playAccumulator=0;');
+ const out=verify(liveBridge,altered)[sc];
+ const stop=out.slice(out.indexOf('void CSceneMap::StopPlaytest('),out.indexOf('void CSceneMap::UpdatePlaytest('));
+ assert.equal([...stop.matchAll(/\bStopNativePlatforms\s*\(\s*\)\s*;/g)].length,1);
+ assert.ok(stop.indexOf('StopNativePlatforms();')<stop.indexOf('m_playActive=false;'));
+ assert.ok(stop.includes('m_physicsBridge.RouteClear();'));
+});
+test('missing direct native cleanup restored at reset',()=>{
+ const altered=scene.replace('    m_playActive=false;m_playAccumulator=0;\n    StopNativePlatforms();','    m_playActive=false;m_playAccumulator=0;');
+ const out=verify(liveBridge,altered)[sc];
+ const stop=out.slice(out.indexOf('void CSceneMap::StopPlaytest('),out.indexOf('void CSceneMap::UpdatePlaytest('));
+ assert.equal([...stop.matchAll(/\bStopNativePlatforms\s*\(\s*\)\s*;/g)].length,1);
+ assert.ok(stop.includes('m_physicsBridge.RouteClear();\n    StopNativePlatforms();'));
+});
+test('native cleanup after other stop actions remains in place',()=>{
+ const altered=scene.replace('    StopNativePlatforms();\n    EndPlaytestOrbit();','    EndPlaytestOrbit();\n    StopNativePlatforms();');
+ const out=verify(liveBridge,altered)[sc];
+ const stop=out.slice(out.indexOf('void CSceneMap::StopPlaytest('),out.indexOf('void CSceneMap::UpdatePlaytest('));
+ assert.ok(stop.includes('EndPlaytestOrbit();\n    StopNativePlatforms();'));
+ assert.equal([...stop.matchAll(/\bStopNativePlatforms\s*\(\s*\)\s*;/g)].length,1);
+});
