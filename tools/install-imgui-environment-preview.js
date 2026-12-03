@@ -59,7 +59,27 @@ const edits=[
     "new": "        case ApplyEnvironmentPreview:{\n            EnvironmentPreviewRequest r;\n            if(!TakeEnvironmentPreviewRequest(r))return;\n            auto* outdoor=ready?map->GetMapOutdoorPtr():nullptr;\n            if(!ready||!scene||scene->PlaytestPreparing()||doc->GetActiveMode()!=ID_VIEW_MAP||!outdoor||\n                r.generation!=map->GetCollisionOverlayGeneration()||r.mapName!=outdoor->GetName()||\n                r.environmentName!=outdoor->GetEnvironmentDataName()){\n                SetEnvironmentPreviewStatus(\"Environment preview expired: map or editor state changed.\");return;\n            }\n            const bool ok=map->ModernApplyEnvironmentGroup(r.group,r.original.data(),r.values.data());\n            SetEnvironmentPreviewStatus(ok?\"Live environment updated (not saved).\":\"Preview refused: invalid values or scene changed.\");\n            return;\n        }\n        case ManagePropertyFolder:{"
   }
 ];
-function patchFiles(sources){const result={...sources};for(const e of edits){if(typeof result[e.path]!=='string')throw Error('Missing input '+e.path);result[e.path]=patchText(result[e.path],e);}return result;}
+// The later object explorer replaced the whole Scene hierarchy body with
+// a named Begin result. Insert the environment panel immediately before
+// that Begin; never restore the older hierarchy implementation.
+function patchHierarchy(source,edit){
+    const legacy='    if(ImGui::Begin("Scene hierarchy")) {';
+    const modern='    const bool hierarchyOpen=ImGui::Begin("Scene hierarchy");';
+    const occurrences=needle=>source.split(needle).length-1;
+    const countLegacy=occurrences(legacy),countModern=occurrences(modern);
+    if(countLegacy+countModern!==1)throw Error('Missing or ambiguous Scene hierarchy Begin; inspect the local ModernUI.cpp');
+    if(countLegacy)return patchText(source,edit);
+    return patchText(source,{...edit,old:modern,new:'    environmentEditor(map,scene,inMap);\n'+modern});
+}
+function patchFiles(sources){
+    const result={...sources};
+    for(const e of edits){
+        if(typeof result[e.path]!=='string')throw Error('Missing input '+e.path);
+        result[e.path]=e.path==='ModernUI/ModernUI.cpp'&&e.old==='    if(ImGui::Begin("Scene hierarchy")) {'?
+            patchHierarchy(result[e.path],e):patchText(result[e.path],e);
+    }
+    return result;
+}
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const paths=[...new Set(edits.map(e=>e.path))];
 function editorPath(root,relative){
