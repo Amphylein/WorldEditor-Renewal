@@ -12,6 +12,7 @@
 #include "EditorPlayProfile.h"
 #include "EditorPlayNavigation.h"
 #include "EditorNativePlatform.h"
+#include "EditorRouteContact.h"
 #include <cstdlib>
 #include <cstdio>
 #include <fstream>
@@ -60,6 +61,9 @@ struct State {
  std::unique_ptr<TransportManager> routeManager;
  TransportId routeId=0;
  std::uint32_t routeTick=0;
+ Vec3 routeHalf{};
+ bool routeBlocked=false,routeArrived=false;
+ float routeDockAge=0;
  std::uint32_t nextPlacedId=0;
 };
 void message(char* out,std::uint32_t size,const char* text) noexcept {
@@ -323,6 +327,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteAdd(void* handle,
   std::string error;
   if(!manager->Register(def,&error))throw std::runtime_error(error);
   s->routeManager=std::move(manager);s->routeId=id;s->routeTick=0;
+  s->routeHalf=def.halfExtentsCm;s->routeBlocked=false;s->routeArrived=false;s->routeDockAge=0;
   message(diagnostic,capacity,"");return 1;
  }catch(const std::exception& e){message(diagnostic,capacity,e.what());return 0;}
  catch(...){message(diagnostic,capacity,"Test deck registration failed");return 0;}
@@ -336,35 +341,78 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeRoutePosition(void* handle
   xyz[0]=snapshot->positionCm.x;xyz[1]=snapshot->positionCm.y;xyz[2]=snapshot->positionCm.z;return 1;
  }catch(...){return 0;}
 }
+// Optional visual phase ABI.
+extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteTiming(void* handle,
+ std::uint32_t* phase,std::uint32_t* arrived,std::uint32_t* blocked,float* elapsed,float* duration) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||s->owner!=std::this_thread::get_id()||!s->routeManager||
+     !phase||!arrived||!blocked||!elapsed||!duration)return 0;
+  auto snapshot=s->routeManager->Snapshot(s->routeId);
+  if(!snapshot||!s->routeManager->PhaseTiming(s->routeId,*elapsed,*duration))return 0;
+  *phase=snapshot->phase==TransportPhase::Moving?1u:0u;
+  if(!*phase)*elapsed=s->routeDockAge;
+  *arrived=s->routeArrived?1u:0u;*blocked=s->routeBlocked?1u:0u;
+  return 1;
+ }catch(...){return 0;}
+}
 extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteClear(void* handle) noexcept {
  auto* s=static_cast<State*>(handle);
  if(!s||s->owner!=std::this_thread::get_id())return 0;
  if(s->routeManager)s->playing=false;
- s->routeManager.reset();s->routeId=0;s->routeTick=0;return 1;
+ s->routeManager.reset();s->routeId=0;s->routeTick=0;s->routeHalf={};
+ s->routeBlocked=false;s->routeArrived=false;s->routeDockAge=0;return 1;
 }
 namespace {
 bool advanceRoute(State& s,float dt){
- if(!s.routeManager||!s.platforms.empty()||s.labFacade||std::abs(dt-1.f/60.f)>1.e-5f)return false;
- auto* world=s.facade->GetEditorKinematicWorld();if(!world)return false;
+ const auto fail=[](const char* reason){std::fprintf(stderr,"[ERROR] Route tick: %s\n",reason);return false;};
+ if(!s.routeManager||!s.platforms.empty()||s.labFacade||std::abs(dt-1.f/60.f)>1.e-5f)return fail("invalid session or fixed timestep");
+ auto* world=s.facade->GetEditorKinematicWorld();if(!world)return fail("no ready world");
  const auto before=s.routeManager->Snapshot(s.routeId);
  const auto body=s.routeManager->DeckBody(s.routeId);
- if(!before||!body.IsValid())return false;
+ if(!before||!body.IsValid())return fail("missing transport body or snapshot");
  const auto& p=s.playProfile;
  const float feet=s.player.positionCm.z-p.cylinderHalfHeightCm-p.radiusCm;
  const auto support=s.navigationMode==PlayWalk&&s.player.grounded?
-    world->RayCast({s.player.positionCm.x,s.player.positionCm.y,feet+2.f},{0,0,-(p.skinWidthCm+5.f)},QueryMask::Ground):QueryHit{};
+    world->RayCast({s.player.positionCm.x,s.player.positionCm.y,feet+2.f},
+                   {0,0,-(p.skinWidthCm+5.f)},QueryMask::Ground|QueryMask::Kinematic):QueryHit{};
  const float slope=std::cos(p.maxSlopeDegrees*3.14159265358979323846f/180.f);
  const bool rider=support.hit&&support.body.value==body.value&&support.normal.z>=slope;
- if(!s.routeManager->Tick(dt,++s.routeTick))return false;
- const auto after=s.routeManager->Snapshot(s.routeId);if(!after)return false;
+ bool blocked=false;
+ const char* reason="";
+ const auto guard=[&](TransportId id,const Vec3& candidate,const Quaternion&){
+  if(id!=s.routeId)return false;
+  const auto delta=Platform::Sub(candidate,before->positionCm);
+  if(s.navigationMode==PlayNoClip||Navigation::Length(delta)<.0001f)return true;
+  if(rider){
+   const auto hit=world->ShapeCastCapsule(s.player.positionCm,p.cylinderHalfHeightCm,
+                           p.radiusCm,delta,QueryMask::Blocker,-2.f,true);
+   if(hit.hit&&hit.fraction<.999f){blocked=true;reason="rider blocked by static geometry";return false;}
+   const auto target=Platform::Add(s.player.positionCm,delta);
+   if(world->CapsuleOverlaps(target,p.cylinderHalfHeightCm,p.radiusCm,QueryMask::Blocker)){
+    blocked=true;reason="rider target overlaps static geometry";return false;
+   }
+  }else if(RouteContact::IntersectsSweptDeck(s.player.positionCm,p.cylinderHalfHeightCm,
+                        p.radiusCm,before->positionCm,candidate,s.routeHalf,p.skinWidthCm)){
+   blocked=true;reason="player obstructs moving test deck";return false;
+  }
+  return true;
+ };
+ std::string error;
+ if(!s.routeManager->TickGuarded(dt,++s.routeTick,guard,&error))return fail(error.c_str());
+ const auto after=s.routeManager->Snapshot(s.routeId);if(!after)return fail("missing updated snapshot");
  const auto carry=rider?Platform::Sub(after->positionCm,before->positionCm):Vec3{};
- if(Navigation::Length(carry)>.0001f){
-  const auto hit=world->ShapeCastCapsule(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,carry,QueryMask::Blocker);
-  if(hit.hit&&hit.fraction<.999f)return false;
- }
- if(!world->Step(dt))return false;
+ if(!world->Step(dt))return fail("Jolt Step failed");
  if(rider)s.player.positionCm=Platform::Add(s.player.positionCm,carry);
- if(s.navigationMode!=PlayNoClip&&world->CapsuleOverlaps(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return false;
+ if(blocked!=s.routeBlocked){
+  std::fprintf(stderr,"[INFO] Route %s%s\n",blocked?"paused: ":"resumed",blocked?reason:"");
+  s.routeBlocked=blocked;
+ }
+ if(after->phase==TransportPhase::Docked){
+  if(before->phase==TransportPhase::Moving||before->routeSegment!=after->routeSegment){
+   s.routeArrived=true;s.routeDockAge=0;
+  }else if(!blocked)s.routeDockAge=(std::min)(s.routeDockAge+dt,86400.f);
+ }else{s.routeArrived=false;s.routeDockAge=0;}
  return true;
 }
 bool advancePlatforms(State& s,float dt){
@@ -442,6 +490,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStep(void* handle,floa
   if(result.steppedUp)flags|=PlayStepUp;
   if(result.dropRejected)flags|=PlayDropRejected;
   if(result.ceilingContact)flags|=PlayCeiling;
+  if(s->routeBlocked)flags|=PlayBlocked;
   playOutput(s->player,profile,flags,*out);return 1;
  }catch(...){return 0;}
 }
@@ -464,6 +513,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlayStepEx(void* handle,fl
   const auto* world=facade?facade->GetReadyWorld():nullptr;
   std::uint32_t flags=0;
   if(!world||!advancePlatforms(*s,dt)||!Navigation::Step(*world,s->playProfile,s->player,s->navigationMode,{vx,vy,vz},dt,flags)){s->playing=false;return 0;}
+  if(s->routeBlocked)flags|=PlayBlocked;
   playOutput(s->player,s->playProfile,flags,*out);return 1;
  }catch(...){return 0;}
 }
