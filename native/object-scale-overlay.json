@@ -295,13 +295,8 @@
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.h",
-      "old": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\n\t\tint GetPickedObjectIndex();\n\t\tBOOL IsSelectedObject (DWORD dwIndex);\n\t\tvoid SelectObject (DWORD dwIndex);\n\n\t\tint GetSelectedObjectCount();\n\t\tconst CArea::TObjectData* GetLastSelectedObjectData() const;\t\t// ���� �������� ������ ������Ʈ�� ����(��ġ, ȸ�� ��..)�� ����\n\n\t\tBOOL Picking();\n\t\tBOOL PickObject();",
-      "neu": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\t\tbool CanSetMapObjectScale(DWORD index,float scale);\n\t\tbool SetMapObjectScale(DWORD index,float scale);\n\n\t\tint GetPickedObjectIndex();\n\t\tBOOL IsSelectedObject (DWORD dwIndex);\n\t\tvoid SelectObject (DWORD dwIndex);\n\n\t\tint GetSelectedObjectCount();\n\t\tconst CArea::TObjectData* GetLastSelectedObjectData() const;\t\t// 가장 마지막에 선택한 오브젝트의 정보(위치, 회전 등..)를 리턴\n\n\t\tBOOL Picking();\n\t\tBOOL PickObject();"
-    },
-    {
-      "path": "metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapAccessorArea.h",
-      "old": "\t\t// Shadow Map\n\t\tvoid RenderToShadowMap();\n\n\t\t// �ǹ� �ؽ�ó ���ε�\n\t\tvoid ReloadBuildingTexture();\n\n\tprotected:",
-      "neu": "\t\t// Shadow Map\n\t\tvoid RenderToShadowMap();\n\n\t\t// 건물 텍스처 리로딩\n\t\tvoid ReloadBuildingTexture();\n\n\tprotected:"
+      "old": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\n\t\tint GetPickedObjectIndex();",
+      "neu": "\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\t\tbool CanSetMapObjectScale(DWORD index,float scale);\n\t\tbool SetMapObjectScale(DWORD index,float scale);\n\n\t\tint GetPickedObjectIndex();"
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
