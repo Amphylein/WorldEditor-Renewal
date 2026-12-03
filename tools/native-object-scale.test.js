@@ -108,3 +108,27 @@ test('scale dispatch is independent of existing no-change checks',()=>{
   assert.throws(()=>patchOne(before+before,dispatch),/ambiguous/);
  }
 });
+
+test('staged live transform dispatch retains deletion and XY movement guards',()=>{
+ const {edits}=require('../native/object-scale-overlay.json');
+ const dispatch=edits.find(e=>e.path.endsWith('/ModernUI/ObjectTransforms.h')&&e.neu.includes('if(r.scaleEdit)'));
+ const before=[
+  '    AmphyEditorDiag::Phase("object transform dispatch");',
+  '    bool liveUpdated=false;',
+  '    if(r.selected){',
+  '        Selection actual;',
+  '        if(!Capture(*map,actual)||actual.empty()||actual!=r.selection){reject("selection changed");return;}',
+  '        if(r.remove){',
+  '            scene->ModernDeleteSelection();',
+  '            return;',
+  '        }',
+  '        if(r.dx==0&&r.dy==0&&r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status="No changes";return;}',
+  '    }'
+ ].join('\n')+'\n';
+ const after=patchOne(before,dispatch);
+ assert.equal(after.replace(dispatch.neu,dispatch.old),before);
+ assert.ok(after.indexOf('if(r.scaleEdit)')<after.indexOf('bool liveUpdated=false;'));
+ assert.ok(after.includes('status=ApplyScale(*scene,*map,r.selection,r.generation,r.scaleTarget);'));
+ assert.equal(patchOne(after,dispatch),after);
+ assert.throws(()=>patchOne(before+before,dispatch),/ambiguous/);
+});
