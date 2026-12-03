@@ -211,3 +211,20 @@ if(WIN32)
  endif()
  add_test(NAME EditorNativePlatformRide COMMAND AmphyEditorNativePlatformRideTest $<TARGET_FILE:AmphyEditorPhysicsBridge>)
 endif()
+
+
+# W14 route authoring math and optional real Windows M9 bridge fixture.
+add_executable(AmphyEditorTransportDraftTest ../tests/transport-route-draft.cpp)
+target_compile_features(AmphyEditorTransportDraftTest PRIVATE cxx_std_20)
+add_test(NAME EditorTransportDraft COMMAND AmphyEditorTransportDraftTest)
+if(WIN32)
+ add_executable(AmphyEditorTransportRouteRideTest EditorTransportRouteRideTest.cpp)
+ target_link_libraries(AmphyEditorTransportRouteRideTest PRIVATE M2PhysicsLib)
+ target_compile_features(AmphyEditorTransportRouteRideTest PRIVATE cxx_std_20)
+ add_dependencies(AmphyEditorTransportRouteRideTest AmphyEditorPhysicsBridge)
+ if(MSVC)
+  set_property(TARGET AmphyEditorTransportDraftTest AmphyEditorTransportRouteRideTest
+    PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ endif()
+ add_test(NAME EditorTransportRouteRide COMMAND AmphyEditorTransportRouteRideTest $<TARGET_FILE:AmphyEditorPhysicsBridge>)
+endif()
