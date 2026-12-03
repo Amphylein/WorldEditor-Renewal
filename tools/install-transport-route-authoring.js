@@ -15,7 +15,10 @@ const draftUi=String.raw`
             ImGui::SetNextWindowSize(ImVec2(430,440),ImGuiCond_FirstUseEver);
             if(ImGui::Begin("Transport Routes - Draft")){
                 panelRect();
-                ImGui::TextWrapped("Route authoring only: moving marker, not a physical vehicle.");
+                ImGui::TextWrapped("Draft route and optional M9 test deck. No GR2 model binding yet.");
+                ImGui::Checkbox("Physical deck in Playtest",&draft.physical);
+                ImGui::DragFloat3("Deck half extents (cm)",draft.halfExtentsCm.data(),5.f);
+                if(draft.physical)ImGui::TextWrapped("Prototype: use clear route, <=1200 cm/s. Spawn at first XYZ + half-height Z; no native elevator in loaded sectors.");
                 ImGui::InputInt("Map index",&draft.mapIndex);
                 ImGui::InputInt("Transport ID",&draft.id);
                 ImGui::InputScalar("Model property CRC",ImGuiDataType_U32,&draft.propertyCrc,nullptr,nullptr,"%08X",ImGuiInputTextFlags_CharsHexadecimal);
@@ -93,7 +96,7 @@ const draftUi=String.raw`
         }
         // Preview persists in the map viewport, including while walking in Playtest.
         std::string error;
-        if(draft.playing&&Validate(draft,error)){
+        if(draft.playing&&!(playing&&draft.physical)&&Validate(draft,error)){
             const double duration=Duration(draft);
             const double dt=ImGui::GetIO().DeltaTime;
             if(std::isfinite(dt)&&dt>0&&dt<=.25)draft.preview+=dt;
@@ -108,7 +111,7 @@ const draftRender=String.raw`
     {
         using namespace AmphyEditor::TransportDraft;
         const auto& d=Current();
-        if(d.visible&&m_pMapManagerAccessor->IsAbsoluteObjectZ()&&
+        if((d.visible||(m_playActive&&d.physical))&&m_pMapManagerAccessor->IsAbsoluteObjectZ()&&
            d.map==m_pMapManagerAccessor->GetMapOutdoorRef().GetName()){
             auto line=[&](Point a,Point b){
                 if(Finite(a)&&Finite(b))RenderLine3d(a[0],-a[1],a[2],b[0],-b[1],b[2]);
@@ -119,15 +122,29 @@ const draftRender=String.raw`
                 line({p[0],p[1],p[2]-r},{p[0],p[1],p[2]+r});
             };
             SetDiffuseColor(.2f,.8f,1.f,1.f);
-            for(size_t i=0;i<d.stops.size();++i){
+            if(d.visible)for(size_t i=0;i<d.stops.size();++i){
                 mark(d.stops[i].xyz,80.f);
                 if(i)line(d.stops[i-1].xyz,d.stops[i].xyz);
             }
-            if(d.loop&&d.stops.size()>1)line(d.stops.back().xyz,d.stops.front().xyz);
+            if(d.visible&&d.loop&&d.stops.size()>1)line(d.stops.back().xyz,d.stops.front().xyz);
             std::string error;
             if(Validate(d,error)){
                 SetDiffuseColor(1.f,.8f,.15f,1.f);
-                mark(Sample(d,d.preview),160.f);
+                Point center=Sample(d,d.preview);
+                if(m_playActive&&d.physical){
+                    if(m_physicsBridge.RoutePosition(center.data())){
+                        // Wireframe top and bottom at the actual Jolt snapshot.
+                        const auto& h=d.halfExtentsCm;
+                        Point corners[8];
+                        for(unsigned i=0;i<8;++i)corners[i]={
+                            center[0]+((i&1)?h[0]:-h[0]),
+                            center[1]+((i&2)?h[1]:-h[1]),
+                            center[2]+((i&4)?h[2]:-h[2])};
+                        for(unsigned i=0;i<8;++i)for(unsigned bit=1;bit<=4;bit*=2)
+                            if(!(i&bit))line(corners[i],corners[i|bit]);
+                        mark(center,160.f);
+                    }
+                }else if(d.visible)mark(center,160.f);
             }
         }
     }
@@ -143,9 +160,11 @@ function patchFiles(source){
     for(const e of edits){
         const s=out[e.path];
         if(typeof s!=='string')throw Error('Missing '+e.path);
-        if(s.includes(e.new))continue;
-        if(s.split(e.old).length!==2)throw Error('Missing or ambiguous anchor: '+e.path+' '+e.old);
-        out[e.path]=s.replace(e.old,()=>e.new);
+        const eol=s.includes('\r\n')?'\r\n':'\n';
+        const old=e.old.replace(/\n/g,eol),next=e.new.replace(/\n/g,eol);
+        if(s.split(next).length===2)continue;
+        if(s.split(old).length!==2)throw Error('Missing or ambiguous anchor: '+e.path+' '+e.old);
+        out[e.path]=s.replace(old,()=>next);
     }
     return out;
 }
