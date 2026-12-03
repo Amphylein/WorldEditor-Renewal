@@ -16,7 +16,8 @@ struct Draft {
     int mapIndex=9001, id=1, kind=0;
     unsigned propertyCrc=0;
     float speed=600.f;
-    bool loop=true, visible=true, playing=false;
+    bool loop=true, visible=true, playing=false, physical=false;
+    Point halfExtentsCm{200,200,20};
     double preview=0;
     std::vector<Stop> stops;
 };
@@ -43,6 +44,10 @@ inline bool Validate(const Draft& d,std::string& error){
        !std::isfinite(d.speed)||d.speed<1.f||d.speed>100000.f||
        d.stops.size()<2||d.stops.size()>128){
         error="Map, ID, type, speed or waypoint count is invalid (2-128).";return false;
+    }
+    if(!Finite(d.halfExtentsCm)||d.halfExtentsCm[0]<60||d.halfExtentsCm[1]<60||
+       d.halfExtentsCm[2]<5||d.halfExtentsCm[0]>5000||d.halfExtentsCm[1]>5000||d.halfExtentsCm[2]>500){
+        error="Invalid test deck half extents (X/Y 60-5000, Z 5-500 cm).";return false;
     }
     for(size_t i=0;i<d.stops.size();++i){
         const auto& s=d.stops[i];
@@ -105,6 +110,7 @@ inline bool Json(const Draft& d,std::string& output,std::string& error){
      <<",\n  \"kind\": \""<<Kind(d.kind)<<"\",\n  \"propertyCrc\": "<<d.propertyCrc
      <<",\n  \"units\": \"cm\",\n  \"coordinateSystem\": \"map-local-z-up\",\n"
      <<"  \"interpolation\": \"linear\",\n  \"speedCmPerSecond\": "<<d.speed
+     <<",\n  \"halfExtentsCm\": ["<<d.halfExtentsCm[0]<<", "<<d.halfExtentsCm[1]<<", "<<d.halfExtentsCm[2]<<"]"
      <<",\n  \"loop\": "<<(d.loop?"true":"false")<<",\n  \"route\": [\n";
     for(size_t i=0;i<d.stops.size();++i){
         const auto& p=d.stops[i];
