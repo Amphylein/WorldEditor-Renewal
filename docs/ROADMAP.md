@@ -66,3 +66,24 @@ See [W9_MODERN_UI.md](W9_MODERN_UI.md). W9.1–W9.3 first source candidate, W9.4
 
 ## W8 implementation checkpoint
 Shared ground-controller playtest, precise multi-floor spawn, orbit/zoom and ImGui diagnostics source candidate published; see [W8_PLAYTEST.md](W8_PLAYTEST.md). New-map ImGui Jolt selection implemented. Native Windows acceptance, animated Metin2 avatar, camera collision, detachable asset preview and complete legacy replacement remain open. No server runtime acceptance implied.
+
+
+## 2026-12-03 — transport, quest and encounter expansion
+
+The same-map transport source candidate is tracked separately in
+[W14_TRANSPORT_ROUTE_TEST.md](W14_TRANSPORT_ROUTE_TEST.md). It uses the
+existing M9 shared transport implementation from the private physics checkout,
+not a new independent runtime. Native acceptance remains open.
+
+| Milestone | Scope | Gate |
+|---|---|---|
+| W14A | Transport route authoring, JSON round-trip, physical test deck | Portable test PASS; Windows DLL/GUI/elevator regression OPEN |
+| W14B | Shared canonical JSON loader, multiple routes, Catmull-Rom/arc-length, acceleration, rotations | Same config and shared route output in editor and server |
+| W14C | Real imported ship/zeppelin models and compound kinematic collision, boarding/exit, walking/jump | Visual and collision transforms agree, no duplicate static collision |
+| W14D | Flight taxi paths and transport events, game/packet/passenger integration | P6/P7/P8 and two-client authoritative acceptance |
+| W15 | Data-driven quest engine and visual quest/dialog/chain editor, retain existing Lua quests | Server-authoritative quest persistence, validated content and regression |
+| W16 | Dungeon/encounter engine, boss phases, triggers, telegraphs, visual designer | Instance lifecycle, gameplay safety, end-to-end multiplayer tests |
+
+Recast/Detour remains a separate navigation milestone, not a prerequisite for
+fixed transport routes. Cross-map and cross-core transport are deliberately
+deferred. No production deployment until required gates pass.
