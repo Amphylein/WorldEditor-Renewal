@@ -20,7 +20,9 @@ accepted Windows release.
   control or extend route travel time. Short legs can truncate clips.
 - Version-2 draft JSON records model resource, pivot offset, yaw, visual
   scale and clip indices; version-1 files still load with default visuals.
-  Export remains no-overwrite: choose a different ID for a new revision.
+  Initial W14B used no-overwrite export. The W14B polish upgrade below
+  replaces the same transport ID atomically and retains its previous JSON
+  in a .draft.json.bak file.
 - Shared M9 route tick now accepts an optional movement guard; ordinary Tick
   keeps its existing API. On predicted deck/player contact the route clock
   pauses without stepping into the obstruction. The Jolt world still steps
@@ -89,7 +91,7 @@ run it separately before integration/production release.
 4. Click Play preview. The model should move along the route, independently
    of its own animation. Use Visual pivot offset, Visual yaw, Visual scale
    to line up the ship's deck with the configured proxy. Export a new ID
-   if the original JSON file already exists.
+   if the original JSON file already exists (before the polish upgrade).
 5. Enable Physical deck in Playtest; spawn at first route XYZ + deck
    half-height Z (120 cm in this example). Walk on deck. Move a pedestrian
    into the route from the ground; the prototype should pause and resume,
@@ -104,3 +106,35 @@ new side-contact CTest have not been executed here. The previous W14A
 native ride regression passed on the user's Windows machine, but the
 actual map contact failure prompted this change. Do not treat the
 new candidate as validated until the Windows tests and asset preview pass.
+
+
+## W14B polish: safe overwrite and automatic visual heading
+
+Apply only after W14B is installed. This is a staged editor-only update,
+not a new physics DLL or branch.
+
+    cd "$env:USERPROFILE\Desktop\WorldEditor-Renewal"
+    git pull --ff-only
+    $AC = "$env:USERPROFILE\Desktop\AC_work-editor-test"
+    node .\tools\install-transport-polish.js "$AC" --check
+    if ($LASTEXITCODE) { throw "Polish preflight failed" }
+    node .\tools\install-transport-polish.js "$AC"
+    if ($LASTEXITCODE) { throw "Polish install failed" }
+    powershell -ExecutionPolicy Bypass -File .\tools\build-staged-editor.ps1 -AC "$AC" -ExeName WorldEditor_Transport_Test_x64.exe -Install -Launch
+
+Close the editor/debugger before installing. Do not pass -UpdatePhysics
+for this visual-only change. The installed DLL must already be the W14B
+transport-compatible version, not an earlier or scaling-only DLL.
+
+- Save transport updates the existing transport ID, with a bounded backup
+  of the previous JSON and a staged replacement. Unsafe paths are refused.
+- The model now faces the horizontal direction of the current route leg,
+  with the previous incoming heading retained during a stop. Purely vertical
+  legs use a previous horizontal direction where available. Yaw correction
+  compensates for the GR2's authored forward axis. Try 0, 90, -90 or 180.
+- Heading is visual only, uses straight-leg turns (no angular interpolation),
+  and does not rotate the physical proxy deck or add model collision.
+- Installer anchor tests on W14A/B-derived source fixtures passed for LF,
+  CRLF and mixed line endings, including repeat installation. Heading test
+  assertions were added to the portable suite; actual local Windows save
+  and visual rendering still need acceptance.
