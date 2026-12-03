@@ -9,11 +9,7 @@ const first=bridgeHeader.indexOf('    // Optional M9 physical route test ABI.');
 const last=bridgeHeader.indexOf(ready,first);
 if(first<0||last<=first)throw Error('Missing public route bridge wrapper');
 const wrapper=bridgeHeader.slice(first,last);
-const startOld=String.raw`
-    if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
-    { StopNativePlatforms();LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return; }
-`;
-const startNew=String.raw`
+const registration=String.raw`
     const auto& routeDraft=AmphyEditor::TransportDraft::Current();
     const bool routeRequested=routeDraft.physical&&routeDraft.map==m_pMapManagerAccessor->GetMapOutdoorRef().GetName();
     if(routeRequested){
@@ -40,21 +36,84 @@ const startNew=String.raw`
             StopNativePlatforms();LogBoxf("[ERROR] Route test: %s",error.c_str());return;
         }
     }
-    if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
-    {
-        if(routeRequested)m_physicsBridge.RouteClear();
-        StopNativePlatforms();LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return;
-    }
 `;
 const edits=[
  {path:'M2PhysicsLib/include/M2Physics/Transport.h',old:'  Snapshot(TransportId transport) const;',new:'  Snapshot(TransportId transport) const;\n  // Read-only body identity for local editor support-ray adapter.\n  [[nodiscard]] BodyHandle DeckBody(TransportId transport) const noexcept;'},
  {path:'M2PhysicsLib/src/Transport.cpp',old:'bool TransportManager::CombatAllowed(TransportId) const noexcept { return false; }',new:'BodyHandle TransportManager::DeckBody(TransportId transport) const noexcept {\n  const auto found=m_transports.find(transport);\n  return found==m_transports.end()?BodyHandle{}:found->second.body;\n}\nbool TransportManager::CombatAllowed(TransportId) const noexcept { return false; }'},
- {path:prefix+'DataCtrl/EditorPhysicsBridge.h',old:ready,new:wrapper+ready},
- {path:prefix+'Scene/SceneMap.cpp',old:startOld.trimEnd(),new:startNew.trimEnd()},
- {path:prefix+'Scene/SceneMap.cpp',old:'    m_playActive=false;m_playAccumulator=0;\n    StopNativePlatforms();',new:'    m_playActive=false;m_playAccumulator=0;\n    m_physicsBridge.RouteClear();\n    StopNativePlatforms();'},
- {path:prefix+'Scene/SceneMap.cpp',old:'    if(!m_nativePlatforms.empty())m_playDisplay=m_playState;',new:'    float routePosition[3]{};\n    if(!m_nativePlatforms.empty()||m_physicsBridge.RoutePosition(routePosition))m_playDisplay=m_playState;'}
+ {path:prefix+'DataCtrl/EditorPhysicsBridge.h',custom:'bridge'},
+ {path:prefix+'Scene/SceneMap.cpp',custom:'scene'}
 ];
-function patchFiles(source){const out={...source};for(const e of edits)out[e.path]=patchText(out[e.path],e);return out;}
+// These helpers insert alongside existing methods, never replace unrelated
+// bodies (notably the live-physics Ready() implementation).
+function unique(s,re,label){
+ const matches=[...s.matchAll(re)];
+ if(matches.length!==1)throw Error(label+': expected one anchor, found '+matches.length);
+ return matches[0];
+}
+function insert(s,pos,value){
+ const eol=s.includes('\r\n')?'\r\n':'\n';
+ return s.slice(0,pos)+value.replace(/\r?\n/g,eol)+s.slice(pos);
+}
+function bridgePatch(s){
+ const present=['RouteAdd','RoutePosition','RouteClear'].map(n=>new RegExp('\\bbool\\s+'+n+'\\s*\\(').test(s));
+ if(present.every(Boolean)){
+  if(!s.replace(/\r\n/g,'\n').includes(wrapper.replace(/\r\n/g,'\n').trimEnd()))
+   throw Error('Different route bridge wrapper already installed; review before updating.');
+  return s;
+ }
+ if(present.some(Boolean))throw Error('Partial route bridge wrapper detected');
+ const m=unique(s,/\bclass\s+PhysicsBridge\s+final\s*\{\s*public\s*:[ \t]*(?:\r?\n)/g,'PhysicsBridge public section');
+ return insert(s,m.index+m[0].length,wrapper);
+}
+function section(s,name){
+ const re=new RegExp('^\\s*void\\s+CSceneMap::'+name+'\\s*\\([^\\r\\n]*\\)\\s*(?:noexcept\\s*)?\\{','gm');
+ const m=unique(s,re,name+' definition');
+ // A following out-of-class CSceneMap method is a conservative boundary.
+ const rest=s.slice(m.index+m[0].length);
+ const next=/^[ \t]*[A-Za-z_][A-Za-z0-9_:<>&* \t]*\s+CSceneMap::[A-Za-z_]\w*\s*\(/m.exec(rest);
+ return {start:m.index,end:next?m.index+m[0].length+next.index:s.length};
+}
+function scoped(s,name,fn){
+ const {start,end}=section(s,name);
+ return s.slice(0,start)+fn(s.slice(start,end))+s.slice(end);
+}
+function scenePatch(s){
+ const markers=['// W14 route registration','// W14 route spawn failure cleanup','// W14 route stop cleanup','// W14 route presentation'];
+ const installed=markers.map(m=>s.includes(m));
+ if(installed.every(Boolean))return s;
+ if(installed.some(Boolean)||s.includes('const auto& routeDraft=AmphyEditor::TransportDraft::Current();'))
+  throw Error('Partial or older route lifecycle patch detected. Restore the physics installer backup before retrying.');
+ s=scoped(s,'StartPlaytestRay',part=>{
+  const m=unique(part,/^[ \t]*if\s*\(\s*!\s*m_physicsBridge\.PlayStart\s*\(\s*origin\s*,\s*delta\s*,\s*m_playState\s*\)\s*\)\s*\{/gm,'PlayStart failure block');
+  if(!/StartNativePlatforms\s*\(\s*platformError\s*\)/.test(part.slice(0,m.index)))
+   throw Error('W10 platform registration must run before PlayStart');
+  // Preserve the complete original spawn failure handler and diagnostics.
+  part=insert(part,m.index+m[0].length,'\n        // W14 route spawn failure cleanup\n        if(routeRequested)m_physicsBridge.RouteClear();\n        ');
+  return insert(part,m.index,'    // W14 route registration\n'+registration.replace(/^\r?\n/,''));
+ });
+ s=scoped(s,'StopPlaytest',part=>{
+  const m=unique(part,/^[ \t]*m_playActive\s*=\s*false\s*;\s*m_playAccumulator\s*=\s*0(?:\.0f)?\s*;/gm,'StopPlaytest state reset');
+  if(!/StopNativePlatforms\s*\(\s*\)\s*;/.test(part.slice(m.index+m[0].length)))
+   throw Error('W10 StopNativePlatforms cleanup missing');
+  return insert(part,m.index+m[0].length,'\n    // W14 route stop cleanup\n    m_physicsBridge.RouteClear();');
+ });
+ s=scoped(s,'UpdatePlaytest',part=>{
+  // The interpolation assignment exists even if another overlay modified
+  // the W10 native-platform-specific display condition.
+  const m=unique(part,/^[ \t]*m_playDisplay\.z\s*=\s*m_playPrevious\.z\s*\+\s*\(\s*m_playState\.z\s*-\s*m_playPrevious\.z\s*\)\s*\*\s*alpha\s*;/gm,'Completed-tick interpolation');
+  return insert(part,m.index+m[0].length,'\n    // W14 route presentation\n    float routePosition[3]{};\n    if(m_physicsBridge.RoutePosition(routePosition))m_playDisplay=m_playState;');
+ });
+ return s;
+}
+function patchFiles(source){
+ const out={...source};
+ for(const e of edits){
+  if(typeof out[e.path]!=='string')throw Error('Missing input '+e.path);
+  out[e.path]=e.custom==='bridge'?bridgePatch(out[e.path]):
+      e.custom==='scene'?scenePatch(out[e.path]):patchText(out[e.path],e);
+ }
+ return out;
+}
 function main(){
  if(!process.argv[2])throw Error('Usage: node tools/install-transport-physics-test.js <AC_work-editor-test> [--check]');
  const root=fs.realpathSync(process.argv[2]);
