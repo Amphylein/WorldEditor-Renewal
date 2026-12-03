@@ -27,6 +27,7 @@ struct Draft {
     // idle, takeoff, flight, landing, stop; -1 = no assigned clip.
     std::array<int,5> clips{-1,-1,-1,-1,-1};
     int previewClip=-1; // transient manual override (edit mode only)
+    double animationPreview=0;
     bool showModel=true;
     float speed=600.f;
     bool loop=true, visible=true, playing=false, physical=false;
