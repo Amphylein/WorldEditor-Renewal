@@ -38,3 +38,21 @@ test('Area.cpp object loader anchors never patch the ambience loader',()=>{
  assert.throws(()=>patchOne(object+'\n'+object,count),/ambiguous/);
  assert.throws(()=>patchOne(object+'\n'+object,record),/ambiguous/);
 });
+
+test('legacy encoded MapAccessorArea.h comments are preserved byte for byte',()=>{
+ const {edits}=require('../native/object-scale-overlay.json');
+ assert.ok(edits.every(e=>/^[\x00-\x7f]+$/.test(e.old)&&/^[\x00-\x7f]+$/.test(e.neu)));
+ const header=edits.filter(e=>e.path.endsWith('/DataCtrl/MapAccessorArea.h'));
+ assert.equal(header.length,1);
+ const edit=header[0];
+ const anchor='\n\t\tvoid AddObject (const TObjectData * c_pObjectData);\n\t\tbool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);\n\n\t\tint GetPickedObjectIndex();';
+ const legacy=Buffer.from([0xb0,0xa1,0xb3,0xaa,0xb4,0xd9]).toString('latin1');
+ const tail='\n\t\t// '+legacy+'\n\t\tvoid ReloadBuildingTexture();\n';
+ for(const comment of [legacy,Buffer.from('건물 텍스처','utf8').toString('latin1')]){
+  const input='// '+comment+anchor+tail;
+  const output=patchOne(input,edit);
+  assert.equal(output,'// '+comment+edit.neu+tail);
+  assert.equal(patchOne(output,edit),output);
+  assert.throws(()=>patchOne(input+input,edit),/ambiguous/);
+ }
+});
