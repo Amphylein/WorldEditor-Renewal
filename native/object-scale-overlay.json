@@ -340,8 +340,8 @@
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
-      "old": "        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status=\"No changes\";return;}",
-      "neu": "        if(r.scaleEdit){status=ApplyScale(*scene,*map,actual,r.generation,r.scaleTarget);return;}\n        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status=\"No changes\";return;}"
+      "old": "    AmphyEditorDiag::Phase(\"object transform dispatch\");\n    if(r.selected){",
+      "neu": "    AmphyEditorDiag::Phase(\"object transform dispatch\");\n    if(r.scaleEdit){\n        if(!r.selected){reject(\"scale requires a selected object\");return;}\n        status=ApplyScale(*scene,*map,r.selection,r.generation,r.scaleTarget);\n        return;\n    }\n    if(r.selected){"
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ModernUI.cpp",
