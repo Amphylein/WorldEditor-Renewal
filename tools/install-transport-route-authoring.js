@@ -134,7 +134,7 @@ const draftRender=String.raw`
     {
         using namespace AmphyEditor::TransportDraft;
         const auto& d=Current();
-        if((d.visible||(m_playActive&&d.physical))&&m_pMapManagerAccessor->IsAbsoluteObjectZ()&&
+        if((d.visible||(m_playActive&&d.physical))&&m_pMapManagerAccessor&&m_pMapManagerAccessor->IsMapReady()&&m_pMapManagerAccessor->IsAbsoluteObjectZ()&&
            d.map==m_pMapManagerAccessor->GetMapOutdoorRef().GetName()){
             auto line=[&](Point a,Point b){
                 if(Finite(a)&&Finite(b))RenderLine3d(a[0],-a[1],a[2],b[0],-b[1],b[2]);
@@ -144,7 +144,12 @@ const draftRender=String.raw`
                 line({p[0],p[1]-r,p[2]},{p[0],p[1]+r,p[2]});
                 line({p[0],p[1],p[2]-r},{p[0],p[1],p[2]+r});
             };
-            SetDiffuseColor(.2f,.8f,1.f,1.f);
+            STATEMANAGER.SaveTransform(D3DTS_WORLD,&GetIdentityMatrix());
+            SetColorOperation();
+            STATEMANAGER.SaveRenderState(D3DRS_ZENABLE,TRUE);
+            STATEMANAGER.SaveRenderState(D3DRS_LIGHTING,FALSE);
+            STATEMANAGER.SaveRenderState(D3DRS_FOGENABLE,FALSE);
+            SetDiffuseColor(.2f,.8f,1.f);
             if(d.visible)for(size_t i=0;i<d.stops.size();++i){
                 mark(d.stops[i].xyz,80.f);
                 if(i)line(d.stops[i-1].xyz,d.stops[i].xyz);
@@ -152,7 +157,7 @@ const draftRender=String.raw`
             if(d.visible&&d.loop&&d.stops.size()>1)line(d.stops.back().xyz,d.stops.front().xyz);
             std::string error;
             if(Validate(d,error)){
-                SetDiffuseColor(1.f,.8f,.15f,1.f);
+                SetDiffuseColor(1.f,.8f,.15f);
                 Point center=Sample(d,d.preview);
                 if(m_playActive&&d.physical){
                     if(m_physicsBridge.RoutePosition(center.data())){
@@ -169,7 +174,11 @@ const draftRender=String.raw`
                     }
                 }else if(d.visible)mark(center,160.f);
             }
-            SetDiffuseColor(1.f,1.f,1.f,1.f);
+            SetDiffuseColor(1.f,1.f,1.f);
+            STATEMANAGER.RestoreRenderState(D3DRS_FOGENABLE);
+            STATEMANAGER.RestoreRenderState(D3DRS_LIGHTING);
+            STATEMANAGER.RestoreRenderState(D3DRS_ZENABLE);
+            STATEMANAGER.RestoreTransform(D3DTS_WORLD);
         }
     }
 `;
@@ -177,18 +186,33 @@ const edits=[
  {path:'ModernUI/ModernUI.cpp',old:'#include "ModernUI.h"',new:'#include "ModernUI.h"\n#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/SafeFileOutput.h"\n#include <fstream>'},
  {path:'ModernUI/ModernUI.cpp',old:'    layout();\n',new:'    layout();\n'+draftUi.replace('out(std::filesystem::path(filename));','out{std::filesystem::path(filename)};')},
  {path:'Scene/SceneMap.cpp',old:'#include "StdAfx.h"',new:'#include "StdAfx.h"\n#include "../DataCtrl/TransportRouteDraft.h"'},
- {path:'Scene/SceneMap.cpp',old:'\tSetColorOperation();\n\tif(m_playActive)RenderPlaytest();',new:'\tSetColorOperation();\n'+draftRender+'\tif(m_playActive)RenderPlaytest();'}
+ {path:'Scene/SceneMap.cpp',old:'CEffectInstance::ResetRenderingEffectCount();',new:'// W14 transport route overlay\n'+draftRender+'\tCEffectInstance::ResetRenderingEffectCount();',renderHook:true}
 ];
+// Match exact text while allowing LF/CRLF independently on each line.
+function regexFor(value){return new RegExp(value.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replace(/[{}]/g,'\\$&').replace(/\r?\n/g,'\\r?\\n'),'g');}
 function patchFiles(source){
     const out={...source};
     for(const e of edits){
         const s=out[e.path];
         if(typeof s!=='string')throw Error('Missing '+e.path);
-        const eol=s.includes('\r\n')?'\r\n':'\n';
-        const old=e.old.replace(/\n/g,eol),next=e.new.replace(/\n/g,eol);
-        if(s.split(next).length===2)continue;
-        if(s.split(old).length!==2)throw Error('Missing or ambiguous anchor: '+e.path+' '+e.old);
-        out[e.path]=s.replace(old,()=>next);
+        const done=[...s.matchAll(regexFor(e.new))];
+        if(done.length===1)continue;
+        if(done.length)throw Error('Duplicate installed block: '+e.path);
+        if(e.renderHook&&s.includes('const auto& d=Current();'))
+            throw Error('Older transport render overlay already present. Restore its installer backup before upgrading.');
+        const hits=[...s.matchAll(regexFor(e.old))];
+        if(hits.length!==1)throw Error('Missing or ambiguous anchor: '+e.path+' '+e.old+' ('+hits.length+' matches)');
+        const m=hits[0];
+        if(e.renderHook){
+            const start=s.lastIndexOf('void CSceneMap::OnRender (',m.index);
+            const compact=s.lastIndexOf('void CSceneMap::OnRender(',m.index);
+            const renderStart=Math.max(start,compact);
+            const renderEnd=renderStart<0?-1:s.indexOf('void CSceneMap::OnRenderUI',renderStart);
+            if(renderStart<0||renderEnd<0||m.index>=renderEnd)
+                throw Error('Transport hook is not inside the expected map render function.');
+        }
+        const eol=m[0].includes('\r\n')||(!m[0].includes('\n')&&s.includes('\r\n'))?'\r\n':'\n';
+        out[e.path]=s.slice(0,m.index)+e.new.replace(/\r?\n/g,eol)+s.slice(m.index+m[0].length);
     }
     return out;
 }
