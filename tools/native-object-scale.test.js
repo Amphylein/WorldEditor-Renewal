@@ -15,3 +15,26 @@ test('collision overlay scales mesh and local pivot together',()=>{
  assert.deepEqual(buildLines(scene).bounds,{min:[115,200,300],max:[121,203,300]});
  scene.instances[0].scale=0;assert.throws(()=>buildLines(scene),/scale/);
 });
+
+test('Area.cpp object loader anchors never patch the ambience loader',()=>{
+ const {edits}=require('../native/object-scale-overlay.json');
+ const area=edits.filter(e=>e.path.endsWith('/GameLib/Area.cpp'));
+ const count=area.find(e=>e.neu.includes('Parsed data is')||e.neu.includes('Scaled data is parsed as one strict file'));
+ const record=area.find(e=>e.neu.includes('if (rVector.size() < 4)'));
+ assert.ok(count&&record);
+ // Both loaders share the count and position prefix. Only the diagnostic
+ // and the ambience range field distinguish their respective anchors.
+ const countOld='\t\tTraceError(" CArea::__LoadObject File Format %s ERROR 2", c_szFileName);\n\t\treturn false;\n\t}\n\n\tconst std::string & c_rstrCount = stTokenVectorMap["objectcount"][0];\n\n\tconst DWORD dwCount = atoi(c_rstrCount.c_str());\n\n\tchar szObjectName[32+1];\n';
+ const recordOld='\t\t\tcontinue;\n\n\t\tconst CTokenVector & rVector = stTokenVectorMap[szObjectName];\n\n\t\tconst std::string & c_rstrxPosition = rVector[0].c_str();\n\t\tconst std::string & c_rstryPosition = rVector[1].c_str();\n\t\tconst std::string & c_rstrzPosition = rVector[2].c_str();\n\t\tconst std::string & c_rstrCRC = rVector[3].c_str();\n\n\t\tTObjectData ObjectData;';
+ const object=countOld+'\n'+recordOld;
+ const ambience=countOld.replace('::__LoadObject','::__LoadAmbience')+'\n'+recordOld.replace('\n\n\t\tTObjectData','\n\t\tconst std::string & c_rstrRange = rVector[4].c_str();\n\n\t\tTObjectData');
+ const input=object+'\n// ambience\n'+ambience;
+ const patch=s=>[count,record].reduce(patchOne,s);
+ const output=patch(input);
+ assert.equal(output,count.neu+'\n'+record.neu+'\n// ambience\n'+ambience);
+ assert.equal(patch(output),output);
+ assert.throws(()=>patchOne(ambience,count),/anchor/);
+ assert.throws(()=>patchOne(ambience,record),/anchor/);
+ assert.throws(()=>patchOne(object+'\n'+object,count),/ambiguous/);
+ assert.throws(()=>patchOne(object+'\n'+object,record),/ambiguous/);
+});
