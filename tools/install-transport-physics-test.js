@@ -93,9 +93,15 @@ function scenePatch(s){
  });
  s=scoped(s,'StopPlaytest',part=>{
   const m=unique(part,/^[ \t]*m_playActive\s*=\s*false\s*;\s*m_playAccumulator\s*=\s*0(?:\.0f)?\s*;/gm,'StopPlaytest state reset');
-  if(!/StopNativePlatforms\s*\(\s*\)\s*;/.test(part.slice(m.index+m[0].length)))
-   throw Error('W10 StopNativePlatforms cleanup missing');
-  return insert(part,m.index+m[0].length,'\n    // W14 route stop cleanup\n    m_physicsBridge.RouteClear();');
+  // W10 overlays may release the native platforms before the state reset,
+  // after it, or via a locally modified stop path. Keep existing calls in
+  // their original position. If the direct call is missing, restore the
+  // W10 cleanup at the same reset boundary (the method is noexcept and
+  // already required by the registration path).
+  const hasNativeCleanup=/\bStopNativePlatforms\s*\(\s*\)\s*;/.test(part);
+  const cleanup='\n    // W14 route stop cleanup\n    m_physicsBridge.RouteClear();'+
+      (hasNativeCleanup?'':'\n    StopNativePlatforms();');
+  return insert(part,m.index+m[0].length,cleanup);
  });
  s=scoped(s,'UpdatePlaytest',part=>{
   // The interpolation assignment exists even if another overlay modified
