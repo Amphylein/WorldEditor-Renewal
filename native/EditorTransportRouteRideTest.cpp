@@ -55,6 +55,33 @@ int wmain(int argc,wchar_t** argv){
   check(b.RouteClear(),"clear");
   check(!b.RoutePosition(xyz),"stale route");
   check(b.Ray(spawn,down,ray)==1&&std::abs(ray.z)<.5f,"deck collision not removed");
-  std::cout<<"M9 deck ride, walking, loop, ray and cleanup: PASS\n";return 0;
+  // A pedestrian in the path must pause the vehicle, not terminate the
+  // playtest. When clear, the same route clock resumes without a jump.
+  const float sideKeys[]={1000,1000,100,4,1,1,1800,1000,100,4,1,1};
+  check(b.RouteAdd(2,9001,half,sideKeys,2,true,error),"register contact fixture");
+  const float sideSpawn[]={1450,1000,60},sideDown[]={0,0,-100};
+  check(b.PlayStart(sideSpawn,sideDown,player),"spawn pedestrian");
+  bool paused=false;
+  unsigned phase=0,arrived=0,blocked=0,segment=0;float elapsed=0,duration=0;
+  for(unsigned tick=1;tick<=300;++tick){
+   check(b.PlayStep(0,0,1.f/60.f,player),"side contact aborted playtest");
+   check(b.RouteTiming(phase,arrived,blocked,segment,elapsed,duration),"timing");
+   if(blocked){paused=true;break;}
+  }
+  check(paused,"side contact never paused");
+  float held[3]{};check(b.RoutePosition(held),"paused snapshot");
+  const float pausedTime=elapsed;
+  for(unsigned tick=0;tick<60;++tick){
+   check(b.PlayStep(0,0,1.f/60.f,player),"blocked tick aborted");
+   check(b.RoutePosition(xyz)&&std::abs(xyz[0]-held[0])<.1f,"blocked deck advanced");
+   check(b.RouteTiming(phase,arrived,blocked,segment,elapsed,duration)&&blocked&&
+         std::abs(elapsed-pausedTime)<.001f,"blocked clock advanced");
+  }
+  for(unsigned tick=0;tick<180;++tick)
+   check(b.PlayStep(0,200,1.f/60.f,player),"clear obstruction");
+  check(b.RouteTiming(phase,arrived,blocked,segment,elapsed,duration)&&!blocked,"route did not resume");
+  check(b.RoutePosition(xyz)&&std::abs(xyz[0]-held[0])>20.f,"resumed route not moving");
+  check(b.RouteClear(),"contact route cleanup");
+  std::cout<<"M9 deck ride, walking, loop, ray, contact pause/resume and cleanup: PASS\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }
