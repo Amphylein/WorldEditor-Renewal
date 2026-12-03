@@ -692,8 +692,15 @@ bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 		return false;
 	}
 
-	fprintf (File, "AreaDataFile\n");
-	fprintf (File, "\n");
+    bool scaled=false;
+    for (DWORD i=0;i<GetObjectDataCount();++i) {
+        const TObjectData* data=nullptr;
+        if (!GetObjectDataPointer(i,&data) || !data || !amphy_object_scale::Valid(data->GetMapObjectScale())) return false;
+        scaled=scaled || data->GetMapObjectScale()!=1.0f;
+    }
+    fprintf(File,"AreaDataFile\n");
+    if (scaled) fprintf(File,"ObjectScaleVersion 1\n");
+    fprintf(File,"\n");
 
 	DWORD dwObjectDataCount = 0;
 
@@ -719,6 +726,8 @@ bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 
 		DWORD dwPropertyType = prt::GetPropertyType (c_szPropertyType);
 
+        const float scale=c_pObjectData->GetMapObjectScale();
+        if (scale!=1.0f && dwPropertyType!=prt::PROPERTY_TYPE_BUILDING) return false;
 		if (prt::PROPERTY_TYPE_AMBIENCE == dwPropertyType)
 		{
 			continue;
@@ -753,7 +762,12 @@ bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
 			fprintf (File, "\n");
 		}
 
-		fprintf (File, "End Object\n");
+        if (scale!=1.0f) {
+            const auto token=amphy_object_scale::Encode(scale);
+            if (token.empty()) return false;
+            fprintf(File,"    %s\n",token.c_str());
+        }
+        fprintf(File,"End Object\n");
 
 		++dwObjectDataCount;
 	}
@@ -887,6 +901,8 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 		return false;
 	}
 
+    // Old M2CD cannot represent verified scaled collision.
+    if (stTokenVectorMap.contains("objectscaleversion")) return false;
     const auto& counts = stTokenVectorMap["objectcount"];
     DWORD dwCount = 0;
     if (counts.size() != 1 || !parseUInt(counts[0], dwCount) || dwCount > 1000000)
@@ -909,6 +925,8 @@ bool CAreaAccessor::SaveCollisionData (const char* c_szLoadingAreaFileName, FILE
 		const CTokenVector & rVector = stTokenVectorMap[szObjectName];
         if (rVector.size() < 4)
             return false;
+        for (const auto& token:rVector)
+            if (std::string_view(token).starts_with(amphy_object_scale::Tag)) return false;
 
         TObjectData ObjectData{};
         if (!parseFloat(rVector[0], ObjectData.Position.x)
@@ -1136,6 +1154,30 @@ void CAreaAccessor::RefreshArea()
 	Refresh();
 }
 
+// Low-level saved-map authoring primitive. Caller must invalidate the
+// prepared physics snapshot and create an undo transaction. No live Jolt edit.
+bool CAreaAccessor::CanSetMapObjectScale(DWORD index, float scale)
+{
+    TObjectData* data=nullptr;TObjectInstance* instance=nullptr;
+    return amphy_object_scale::Valid(scale) && GetObjectPointer(index,&data) && data &&
+        GetInstancePointer(index,&instance) && instance &&
+        instance->dwType==prt::PROPERTY_TYPE_BUILDING && instance->pThingInstance;
+}
+bool CAreaAccessor::SetMapObjectScale(DWORD index, float scale)
+{
+    if (!CanSetMapObjectScale(index,scale)) return false;
+    TObjectData* data=nullptr;TObjectInstance* instance=nullptr;
+    if (!GetObjectPointer(index,&data)||!GetInstancePointer(index,&instance)) return false;
+    if (!instance->pThingInstance->SetMapObjectScale(scale)||!data->SetMapObjectScale(scale)) return false;
+    instance->pThingInstance->Transform();
+    instance->pThingInstance->Update();
+    instance->pThingInstance->Deform();
+    instance->pThingInstance->BuildBoundingSphere();
+    instance->pThingInstance->UpdateBoundingSphere();
+    instance->pThingInstance->CalculateBBox();
+    return true;
+}
+
 void CAreaAccessor::UpdateObject (DWORD dwIndex, const TObjectData * c_pObjectData)
 {
 	TObjectInstance * pObjectInstance;
@@ -1152,9 +1194,15 @@ void CAreaAccessor::UpdateObject (DWORD dwIndex, const TObjectData * c_pObjectDa
 	else if (prt::PROPERTY_TYPE_BUILDING == pObjectInstance->dwType)
 	{
 		pObjectInstance->pThingInstance->SetPosition (c_pObjectData->Position.x, c_pObjectData->Position.y, c_pObjectData->Position.z + c_pObjectData->m_fHeightBias);
+		if (!pObjectInstance->pThingInstance->SetMapObjectScale(c_pObjectData->GetMapObjectScale())) return;
 		pObjectInstance->pThingInstance->Transform();
 		pObjectInstance->pThingInstance->Update();
 		pObjectInstance->pThingInstance->Deform();
+		if (c_pObjectData->GetMapObjectScale()!=1.0f) {
+			pObjectInstance->pThingInstance->BuildBoundingSphere();
+			pObjectInstance->pThingInstance->UpdateBoundingSphere();
+			pObjectInstance->pThingInstance->CalculateBBox();
+		}
 	}
 }
 

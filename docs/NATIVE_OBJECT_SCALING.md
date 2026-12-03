@@ -35,3 +35,26 @@ Test 0.5/1/1.5 on the same GR2/AMPHYCOL plus rotated offsets and stairs.
 Existing local terrain and physics builds remain unchanged.
 
 Native compiler code not yet built or run with the scaled shared library.
+
+## Visual persistence and opt-in compiler source candidate
+
+Paired AC_work commit 3971547586a189f6b26e2f5dfc5ea1fecb193d9c adds
+versioned static building records and shared GR2 renderer support.
+Editor area writer adds ObjectScaleVersion 1 only when a non-unit object
+is saved; one final scale32=<8 lowercase hex IEEE binary32 bits> per
+non-unit record. Portals remain existing tokens. Saved unit-only maps
+retain old output. M2CD collision export refuses versioned maps. The
+new CanSetMapObjectScale/SetMapObjectScale functions are low-level
+visual/record mutations only, not a UI or live physics transaction.
+Existing undo record copies include the field when the new shared Area.h
+is used; full undo, selection and live bridge acceptance pending.
+
+The JS compiler refuses versioned AreaData unless explicitly called
+with --experimental-object-scale, and each scaled property binding must
+have allowUniformScale: true (operator attests building type). It writes
+plan v2 when needed, checks AMPHYCOL output version and preserves same
+collision bytes for both sides. A scaled map receives no legacy
+map.instances live edit index. This is a local-test package path only;
+never point old client/WE binaries at scaled maps. Whole-map admission,
+strict generic text parsing, property-type verification in compiler,
+staged installers, UI, live collision and Windows/Jolt tests remain open.

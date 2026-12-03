@@ -27,9 +27,34 @@ function settings(text){
  return {width,height,baseX,baseY,heightScale};
 }
 function sectorName(x,y){return String(x*1000+y).padStart(6,'0');}
-function objects(text){
+// Exact binary32 scale token; shared with AC_work/EterBase/ObjectScaleRecord.h.
+function validScale(s){return Number.isFinite(s)&&s>=Math.fround(.01)&&s<=100;}
+function decodeScaleToken(token){
+ if(!/^scale32=[0-9a-f]{8}$/.test(token))throw Error('Invalid scale32 token');
+ const d=new DataView(new ArrayBuffer(4));d.setUint32(0,parseInt(token.slice(8),16),false);
+ const scale=d.getFloat32(0,false);if(!validScale(scale))throw Error('Out of range object scale');
+ return scale;
+}
+function encodeScaleToken(scale){
+ if(typeof scale!=='number'||!validScale(Math.fround(scale)))throw Error('Out of range object scale');
+ const d=new DataView(new ArrayBuffer(4));d.setFloat32(0,scale,false);
+ return 'scale32='+d.getUint32(0,false).toString(16).padStart(8,'0');
+}
+function placementPlan(mapName,s,assets,placed){
+ const scaled=placed.some(p=>p.length===9&&p[8]!==1);
+ if(placed.some(p=>p.length!==9||!validScale(p[8])||p[8]!==Math.fround(p[8])))throw Error('Invalid placement scale contract');
+ return ['AMPHYMAPPLAN '+(scaled?2:1)+' '+mapName+' '+s.width+' '+s.height+' '+assets.length+' '+placed.length,
+  ...assets.map(a=>a.basis),...placed.map(p=>(scaled?p:p.slice(0,8)).join(' '))].join('\n')+'\n';
+}
+function objects(text,{allowObjectScale=false}={}){
  const rows=text.replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  if(rows.shift()!=='AreaDataFile')throw Error('Expected AreaDataFile');
+ let versioned=false;
+ if(/^ObjectScaleVersion\b/i.test(rows[0]||'')){
+  if(rows.shift()!=='ObjectScaleVersion 1')throw Error('Unsupported ObjectScaleVersion');
+  if(!allowObjectScale)throw Error('Scaled AreaData requires explicitly enabled experimental compiler');
+  versioned=true;
+ }
  const out=[];
  while(rows.length){
   const line=rows.shift();
@@ -54,8 +79,19 @@ function objects(text){
   if(rotation.length===3&&Number.parseInt(rotation[0].slice(0,-1),10)!==angles[0])throw Error('Yaw token incompatible with current client parser; resave in editor');
   const ypr=angles.length===1?[0,0,angles[0]]:angles;
   const bias=number(values[5],'height bias');
-  for(const token of values.slice(6))integer(token,'portal',1,255);
-  out.push({x,y,z:z+bias,crc,ypr});
+  const tail=values.slice(6);let scale=1,portals=0;
+  for(let i=0;i<tail.length;i++){
+   const token=tail[i];
+   if(token.startsWith('scale32=')){
+    if(!versioned||i!==tail.length-1)throw Error('Scale token requires version 1 and must be last');
+    scale=decodeScaleToken(token);
+   }else{
+    if(versioned&&++portals>8)throw Error('Too many portal IDs in scaled AreaData');
+    if(versioned&&!/^\d+$/.test(token))throw Error('Invalid portal');
+    integer(token,'portal',1,255);
+   }
+  }
+  out.push({x,y,z:z+bias,crc,ypr,...(allowObjectScale?{scale}:{})});
  }
  throw Error('Missing ObjectCount');
 }
@@ -105,4 +141,4 @@ function mapRotation(ypr){
  const q=mul(mul([0,Math.sin(y),0,Math.cos(y)],[Math.sin(p),0,0,Math.cos(p)]),[0,0,Math.sin(r),Math.cos(r)]);
  return [-q[0],q[1],-q[2],q[3]];
 }
-module.exports={settings,sectorName,objects,attrValue,decodeAttr,treeValues,heights,seam,mapRotation,SECTOR,TREE_SIDE};
+module.exports={settings,sectorName,objects,attrValue,decodeAttr,treeValues,heights,seam,mapRotation,decodeScaleToken,encodeScaleToken,placementPlan,SECTOR,TREE_SIDE};
