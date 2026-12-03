@@ -203,8 +203,8 @@ function patchFiles(source){
  [out[files.transportH],out[files.transportCpp]]=patchManager(out[files.transportH],out[files.transportCpp]);
  out[files.bridge]=after(out[files.bridge],/\bclass\s+PhysicsBridge\s+final\s*\{\s*public\s*:[ \t]*\r?\n/g,timing,'// W14B route timing ABI','PhysicsBridge public section');
  let h=out[files.sceneH];
- h=before(h,/^[ \t]*class\s+CSceneMap\b[^\r\n]*\r?\n/g,'namespace AmphyEditor { namespace TransportDraft { class RouteVisual; } }\n','namespace AmphyEditor { namespace TransportDraft { class RouteVisual; } }','CSceneMap declaration');
- h=before(h,/^[ \t]*const std::string& PlaytestVisualStatus\(\) const[^\r\n]*\r?\n/g,'        const std::string& RouteVisualStatus() const { return m_routeVisualStatus; }\n','RouteVisualStatus()','SceneMap status accessor');
+ h=before(h,/^[ \t]*class\s+CSceneMap\b[^\r\n]*\r?\n/gm,'namespace AmphyEditor { namespace TransportDraft { class RouteVisual; } }\n','namespace AmphyEditor { namespace TransportDraft { class RouteVisual; } }','CSceneMap declaration');
+ h=before(h,/^[ \t]*const std::string& PlaytestVisualStatus\(\) const[^\r\n]*\r?\n/gm,'        const std::string& RouteVisualStatus() const { return m_routeVisualStatus; }\n','RouteVisualStatus()','SceneMap status accessor');
  h=before(h,/^[ \t]*CGraphicThingInstance\*\s*m_playVisual\s*=\s*nullptr\s*;/gm, '        AmphyEditor::TransportDraft::RouteVisual* m_routeVisual=nullptr;\n        std::string m_routeVisualStatus;\n        void RenderRouteVisual();\n        void ClearRouteVisual() noexcept;\n','m_routeVisual=nullptr','SceneMap visual members');
  out[files.sceneH]=h;
  let c=out[files.sceneCpp];
@@ -233,7 +233,7 @@ function patchFiles(source){
  let ui=out[files.ui];
  ui=replace(ui,'#include "../DataCtrl/TransportRouteDraft.h"','#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/TransportRouteVisual.h"','ModernUI route include');
  ui=replace(ui,'ImGui::TextWrapped("Draft route and optional M9 test deck. No GR2 model binding yet.");','ImGui::TextWrapped("GR2 model + embedded animations. Physical prototype uses a test deck.");','ModernUI transport label');
- ui=after(ui,/^[ \t]*ImGui::InputScalar\("Model property CRC"[^\r\n]*\r?\n/g,visualUi,'// W14B embedded animation selection','Transport model field');
+ ui=after(ui,/^[ \t]*ImGui::InputScalar\("Model property CRC"[^\r\n]*\r?\n/gm,visualUi,'// W14B embedded animation selection','Transport model field');
  ui=before(ui,/^[ \t]*if\(draft\.playing&&!\(playing&&draft\.physical\)&&Validate\(draft,error\)\)\{/gm,
  '        if(!playing&&draft.previewClip>=0){const double dt=ImGui::GetIO().DeltaTime;if(std::isfinite(dt)&&dt>0&&dt<=.25)draft.animationPreview=std::fmod(draft.animationPreview+dt,86400.0);}\n',
  'draft.animationPreview+dt','Transport preview update');
