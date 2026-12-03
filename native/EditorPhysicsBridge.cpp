@@ -2,6 +2,7 @@
 #include "../ClientSource/WorldEditor/DataCtrl/EditorPhysicsAbi.h"
 #include "M2Physics/PhysicsFacade.h"
 #include "M2Physics/GroundCharacterController.h"
+#include "M2Physics/Transport.h"
 #include "MapInputs.h"
 #include "LiveInstanceIndex.h"
 #include <sstream>
@@ -56,6 +57,9 @@ struct State {
  std::map<std::uint32_t,Platform::Track> platforms;
  std::uint32_t nextPlatform=1;
  std::uint64_t platformTicks=0;
+ std::unique_ptr<TransportManager> routeManager;
+ TransportId routeId=0;
+ std::uint32_t routeTick=0;
  std::uint32_t nextPlacedId=0;
 };
 void message(char* out,std::uint32_t size,const char* text) noexcept {
@@ -212,7 +216,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformAdd(void* handle,c
  try{
   auto* s=static_cast<State*>(handle);
   if(!s||s->owner!=std::this_thread::get_id()||s->playing||s->labFacade||!desc||!clip||!keys||!bytes||!id||
-     !size||size>32u*1024u*1024u||desc->keyCount<2||desc->keyCount>20000||s->platforms.size()>=128||
+     s->routeManager||!size||size>32u*1024u*1024u||desc->keyCount<2||desc->keyCount>20000||s->platforms.size()>=128||
      desc->bone>254||desc->clip!=0||desc->staticTriangles>1000000||desc->movingTriangles>2048||desc->collisionFlags>3)
    throw std::runtime_error("Invalid platform registration");
   const auto len=strnlen_s(clip,65);if(!len||len>64)throw std::runtime_error("Invalid platform clip");
@@ -279,8 +283,92 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformClear(void* handle
  for(const auto& item:s->platforms)if(!world->RemoveBody(item.second.body))return 0;
  s->platforms.clear();s->platformTicks=0;return 1;
 }
+// Optional ABI-3 test deck. Physical movement comes from the common M9
+// TransportManager. Translation-only, one isolated deck, no asset loading.
+extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteAdd(void* handle,
+ std::uint64_t id,std::int32_t mapIndex,const float* half,const float* keys,
+ std::uint32_t count,int loop,char* diagnostic,std::uint32_t capacity) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||s->owner!=std::this_thread::get_id()||s->labFacade||!s->platforms.empty()||
+     s->routeManager||!id||mapIndex<=0||!half||!keys||count<2||count>128||
+     (loop!=0&&loop!=1))throw std::runtime_error("Invalid route or native platform already registered");
+  auto* world=s->facade->GetEditorKinematicWorld();
+  if(!world)throw std::runtime_error("No ready Jolt world");
+  TransportDefinition def;def.id=id;def.mapIndex=mapIndex;
+  def.kind=TransportKind::Platform;def.loop=loop!=0;
+  def.halfExtentsCm={half[0],half[1],half[2]};
+  if(!finite(def.halfExtentsCm)||half[0]<60||half[1]<60||half[2]<5||
+     half[0]>5000||half[1]>5000||half[2]>500)
+    throw std::runtime_error("Invalid test deck extents");
+  for(std::uint32_t i=0;i<count;++i){
+   const auto* k=keys+6*i;
+   TransportStop stop;stop.positionCm={k[0],k[1],k[2]};
+   stop.travelSeconds=k[3];stop.dwellSeconds=k[4];stop.permitsBoarding=k[5]==1.f;
+   if(!Navigation::InBounds(stop.positionCm)||!std::isfinite(k[3])||k[3]<1.f/60.f||
+      !std::isfinite(k[4])||k[4]<0||k[4]>86400.f||
+      (k[5]!=0.f&&k[5]!=1.f)||(stop.permitsBoarding&&k[4]<=0))
+     throw std::runtime_error("Invalid test route waypoint");
+   def.route.push_back(stop);
+  }
+  for(std::uint32_t i=0;i<count;++i){
+   if(i==0&&!def.loop)continue;
+   const auto& a=def.route[i?i-1:count-1];
+   const auto& b=def.route[i];
+   const float length=Navigation::Length(Platform::Sub(b.positionCm,a.positionCm));
+   if(length<1.f||length/b.travelSeconds>1200.01f)
+     throw std::runtime_error("Test deck segment must be nonzero and <=1200 cm/s");
+  }
+  auto manager=std::make_unique<TransportManager>(*world);
+  std::string error;
+  if(!manager->Register(def,&error))throw std::runtime_error(error);
+  s->routeManager=std::move(manager);s->routeId=id;s->routeTick=0;
+  message(diagnostic,capacity,"");return 1;
+ }catch(const std::exception& e){message(diagnostic,capacity,e.what());return 0;}
+ catch(...){message(diagnostic,capacity,"Test deck registration failed");return 0;}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgeRoutePosition(void* handle,float* xyz) noexcept {
+ try{
+  auto* s=static_cast<State*>(handle);
+  if(!s||s->owner!=std::this_thread::get_id()||!s->routeManager||!xyz)return 0;
+  const auto snapshot=s->routeManager->Snapshot(s->routeId);
+  if(!snapshot)return 0;
+  xyz[0]=snapshot->positionCm.x;xyz[1]=snapshot->positionCm.y;xyz[2]=snapshot->positionCm.z;return 1;
+ }catch(...){return 0;}
+}
+extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteClear(void* handle) noexcept {
+ auto* s=static_cast<State*>(handle);
+ if(!s||s->owner!=std::this_thread::get_id())return 0;
+ if(s->routeManager)s->playing=false;
+ s->routeManager.reset();s->routeId=0;s->routeTick=0;return 1;
+}
 namespace {
+bool advanceRoute(State& s,float dt){
+ if(!s.routeManager||!s.platforms.empty()||s.labFacade||std::abs(dt-1.f/60.f)>1.e-5f)return false;
+ auto* world=s.facade->GetEditorKinematicWorld();if(!world)return false;
+ const auto before=s.routeManager->Snapshot(s.routeId);
+ const auto body=s.routeManager->DeckBody(s.routeId);
+ if(!before||!body.IsValid())return false;
+ const auto& p=s.playProfile;
+ const float feet=s.player.positionCm.z-p.cylinderHalfHeightCm-p.radiusCm;
+ const auto support=s.navigationMode==PlayWalk&&s.player.grounded?
+    world->RayCast({s.player.positionCm.x,s.player.positionCm.y,feet+2.f},{0,0,-(p.skinWidthCm+5.f)},QueryMask::Ground):QueryHit{};
+ const float slope=std::cos(p.maxSlopeDegrees*3.14159265358979323846f/180.f);
+ const bool rider=support.hit&&support.body.value==body.value&&support.normal.z>=slope;
+ if(!s.routeManager->Tick(dt,++s.routeTick))return false;
+ const auto after=s.routeManager->Snapshot(s.routeId);if(!after)return false;
+ const auto carry=rider?Platform::Sub(after->positionCm,before->positionCm):Vec3{};
+ if(Navigation::Length(carry)>.0001f){
+  const auto hit=world->ShapeCastCapsule(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,carry,QueryMask::Blocker);
+  if(hit.hit&&hit.fraction<.999f)return false;
+ }
+ if(!world->Step(dt))return false;
+ if(rider)s.player.positionCm=Platform::Add(s.player.positionCm,carry);
+ if(s.navigationMode!=PlayNoClip&&world->CapsuleOverlaps(s.player.positionCm,p.cylinderHalfHeightCm,p.radiusCm,QueryMask::Blocker|QueryMask::Kinematic))return false;
+ return true;
+}
 bool advancePlatforms(State& s,float dt){
+ if(s.routeManager)return advanceRoute(s,dt);
  if(s.platforms.empty())return true;
  if(s.labFacade||std::abs(dt-1.f/60.f)>1.e-5f)return false;
  auto* world=s.facade->GetEditorKinematicWorld();if(!world)return false;
@@ -400,7 +488,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
 #else
  try{
   auto* s=static_cast<State*>(handle);
-  if(!AmphyEditorBridgeLiveReady(handle)||!s->platforms.empty()||!requests||!count||count>4096)
+  if(!AmphyEditorBridgeLiveReady(handle)||s->routeManager||!s->platforms.empty()||!requests||!count||count>4096)
    throw std::runtime_error("Live edit needs a verified indexed scene and no collision lab");
   auto& idx=s->liveIndex;
   std::map<std::uint32_t,const A::Instance*> instances;
@@ -468,7 +556,7 @@ int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
   if(source.assets.size()!=1||source.instances.size()!=1||source.instances[0].assetId!=source.assets[0].id||!identity(source.instances[0].transform))
    throw std::runtime_error("Expected a single reusable asset with identity instance");
   const std::string key=A::HashHex(info.sceneHash);
-  if(state->labFacade||!state->platforms.empty())throw std::runtime_error("Clear moving platforms/collision lab before editing map");
+  if(state->labFacade||state->routeManager||!state->platforms.empty())throw std::runtime_error("Clear moving platforms/collision lab before editing map");
 #ifndef AMPHY_EDITOR_LIVE_INSTANCES
   auto candidate=state->scene;
 #endif
@@ -545,7 +633,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeSetLab(void* handle,const 
  try{
   auto* state=static_cast<State*>(handle);
   if(!state||state->owner!=std::this_thread::get_id())throw std::runtime_error("Invalid lab request");
-  if(!state->platforms.empty())throw std::runtime_error("Clear moving platforms before collision lab");
+  if(state->routeManager||!state->platforms.empty())throw std::runtime_error("Clear moving platforms before collision lab");
   if(count==0){state->playing=false;state->labFacade.reset();return 1;}
   if(!boxes||count>128||state->scene.cells.empty())throw std::runtime_error("Lab requires 1..128 boxes and a current map");
   auto candidate=state->scene;
