@@ -38,13 +38,20 @@ function install(root,check=false){
   }else if(!mayCreate)throw Error('Missing staged source '+file);
   return file;
  }
+ // Collect the first failure per source file without writing anything.
+ // A failed edit makes subsequent anchors in that same file unreliable.
+ const failed=new Set(),problems=[];
  for(const e of overlay.edits){
-  if(!entries.has(e.path)){
-   const file=safe(e.path),before=fs.readFileSync(file),text=before.toString('latin1');
-   entries.set(e.path,{file,before,source:text.replace(/\r\n/g,'\n'),crlf:text.includes('\r\n')});
-  }
-  const v=entries.get(e.path);v.source=patchOne(v.source,e);
+  if(failed.has(e.path))continue;
+  try{
+   if(!entries.has(e.path)){
+    const file=safe(e.path),before=fs.readFileSync(file),text=before.toString('latin1');
+    entries.set(e.path,{file,before,source:text.replace(/\r\n/g,'\n'),crlf:text.includes('\r\n')});
+   }
+   const v=entries.get(e.path);v.source=patchOne(v.source,e);
+  }catch(error){failed.add(e.path);problems.push(error.message);}
  }
+ if(problems.length)throw Error('Object scale preflight failed in '+failed.size+' source file(s); no files modified:\n'+problems.join('\n'));
  const launcher=entries.get('metin2_client/Srcs/Client/WorldEditor/DataCtrl/MapCompilerLauncher.h');
  launcher.source=patchLauncher(launcher.source);
  for(const e of overlay.files){
