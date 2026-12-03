@@ -20,6 +20,17 @@ int main(){
   check(near(Sample(d,9)[0],100),"loop wrap");
   check(Json(d,json,error)&&json.find("\"draftOnly\": true")!=std::string::npos,"draft export");
   check(json.find("\"halfExtentsCm\": [200, 200, 20]")!=std::string::npos,"deck size");
+  Draft loaded;check(ReadJson(json,d.map,loaded,error),"round-trip JSON rejected");
+  std::string roundtrip;check(Json(loaded,roundtrip,error)&&roundtrip==json,"round-trip differs");
+  check(!ReadJson(json,"different_map",loaded,error)&&loaded.map==d.map,"wrong map or mutated previous");
+  auto malformed=json;const auto where=malformed.find("\"travelSeconds\": 3");
+  check(where!=std::string::npos,"missing travel key");malformed[where+17]='9';
+  check(!ReadJson(malformed,d.map,loaded,error),"tampered duration accepted");
+  check(!ReadJson(json+"{}",d.map,loaded,error),"trailing document accepted");
+  check(!ReadJson(json.substr(0,json.size()-5),d.map,loaded,error),"truncated draft accepted");
+  malformed=json;const auto version=malformed.find("\"schemaVersion\": 1");
+  check(version!=std::string::npos,"missing version");malformed[version+17]='2';
+  check(!ReadJson(malformed,d.map,loaded,error),"unknown schema accepted");
   d.loop=false;check(near(Duration(d),6)&&near(Sample(d,40)[0],400),"terminal hold");
   d.stops[1].xyz=d.stops[0].xyz;check(!Validate(d,error),"duplicate accepted");
   d.stops[1].xyz={400,100,100};d.stops[0].dwell=0;check(!Validate(d,error),"boarding without stop");
