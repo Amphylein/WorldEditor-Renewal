@@ -64,9 +64,16 @@ The script does not suppress any other failing regression.
 The new executable is WorldEditor_Main_x64.exe. Native compiler and DLL
 are built from the same commit under build-main/<commit>/Release. The
 launcher sets the scaling opt-in and explicit paths to the merged
-compile-map.js, map compiler and physics DLL. It leaves the old shared
+compile-map.js, map compiler and physics DLL. Native map-pipeline tests
+run only after those paths point to the newly built artifacts. A versioned
+asset-collision tool bundle pins the converter, GR2 collision generator,
+collision dump and JS preview tools. Its small local launcher patch is
+preflighted and backed up; old tool paths remain available only to legacy
+launches. A missing Granny generator stops the full build rather than
+silently reusing an old binary. It leaves the old shared
 live DLL and separately named editor binaries unchanged. The manifest
-records hashes, commit and the adaptive-stair result. To relaunch use:
+records executable, native tool bundle and compiler hashes, commit and
+adaptive-stair result. To relaunch use:
 
     powershell -ExecutionPolicy Bypass -File .\tools\build-main-editor.ps1 -LaunchOnly
 
@@ -97,6 +104,12 @@ rebuild; the launch-only hash check rejects mismatched artifacts.
 
 The integration uses a three-way line merge against the exact common
 ancestor and a complete non-truncated Git tree inventory. Unchanged
-feature files retain their original blob IDs. Source/installer contract
+feature files retain their original blob IDs. Initial merged tree audit:
+562 files, no deletion, exact original blobs for 516 common, 18 scaling
+and 16 transport files; two shared code files combined, six intentional
+integration adjustments and four new files. On that candidate, 27 targeted
+JS source tests and 203 assertions passed in a V8 harness with synchronous
+Node API shims (not an actual filesystem or native test). The subsequent
+launcher/tool routing refinement adds further source checks. Source/installer contract
 checks are not an MSVC/Granny/Jolt run. Native acceptance must occur
 locally using the above matched build and tests.

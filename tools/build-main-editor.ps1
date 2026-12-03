@@ -34,6 +34,17 @@ $Exe = Join-Path $EditorRoot $ExeName
 $Dll = Join-Path $Build 'Release\amphy-editor-physics.dll'
 $Compiler = Join-Path $Build 'Release\amphy-editor-map-compile.exe'
 $Script = Join-Path $Repo 'tools\compile-map.js'
+$Smoke = Join-Path $Build 'Release\amphy-editor-physics-smoke.exe'
+$ToolsRoot = Join-Path $Build 'tool-bundle'
+$BundleScripts = @('asset-collision.js','collision-preview.js','collision-geometry.js','collision-preview-html.js','collision-overlay-format.js')
+$BundleNative = [ordered]@{
+    'amphy-editor-collision-dump.exe' = (Join-Path $Build 'Release\amphy-editor-collision-dump.exe')
+    'amphy-gr2-collision.exe' = (Join-Path $Build 'Release\amphy-gr2-collision.exe')
+    'amphycol-converter.exe' = (Join-Path $Build 'm2physics\Release\amphycol-converter.exe')
+    'm2-collision-generator.exe' = (Join-Path $Build 'm2physics\Release\m2-collision-generator.exe')
+}
+$BundleFiles = @($BundleScripts) + @($BundleNative.Keys)
+$RoutingInstaller = Join-Path $Repo 'tools\install-main-tool-routing.js'
 $Manifest = Join-Path $Build 'main-build.json'
 function Hash([string]$Path) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing matched build artifact: $Path" }
@@ -44,6 +55,8 @@ function SetMatchedEnvironment {
     $env:AMPHY_EDITOR_MAP_SCRIPT = $Script
     $env:AMPHY_EDITOR_MAP_COMPILER = $Compiler
     $env:AMPHY_EDITOR_PHYSICS_DLL = $Dll
+    $env:AMPHY_EDITOR_PHYSICS_SMOKE = $Smoke
+    $env:AMPHY_EDITOR_TOOLS_ROOT = $ToolsRoot
     $env:AMPHY_EDITOR_OBJECT_SCALE = '1'
     $env:AMPHY_EDITOR_MULTIVIEWPORT = '0'
     $env:AMPHY_EDITOR_DETAILED_STAIRS = '1'
@@ -53,9 +66,10 @@ if (!$LaunchOnly) {
     $AuditArgs = @((Join-Path $Repo 'tools\check-main-stage.js'),$AC)
     if ($AllowMissingUi) { $AuditArgs += '--allow-missing-ui' }
     Checked $Node $AuditArgs
+    Checked $Node @($RoutingInstaller,$AC,'--check')
     if ($CheckOnly) { return }
     if (Get-Process -Name 'WorldEditor*' -ErrorAction SilentlyContinue) { throw 'Close all editor processes and debugger before build' }
-    $Tests = @(Get-ChildItem -LiteralPath (Join-Path $Repo 'tools') -Filter '*.test.js' -File | Sort-Object Name | ForEach-Object FullName)
+    $Tests = @(Get-ChildItem -LiteralPath (Join-Path $Repo 'tools') -Filter '*.test.js' -File | Where-Object Name -ne 'map-pipeline.test.js' | Sort-Object Name | ForEach-Object FullName)
     if (!$Tests.Count) { throw 'Missing JS regression tests' }
     Checked $Node (@('--test') + $Tests)
     $null = Get-Command cmake.exe,ctest.exe -ErrorAction Stop
@@ -73,11 +87,30 @@ if (!$LaunchOnly) {
     SetMatchedEnvironment
     $null = Hash $Dll
     $null = Hash $Compiler
-    & (Join-Path $Repo 'tools\build-staged-editor.ps1') -AC $AC -EditorRoot $EditorRoot -ExeName $ExeName -Install
+    $null = Hash $Smoke
+    # Native pipeline tests must run against the newly built compiler and
+    # bridge. Running them before configuration can silently skip or use an
+    # inherited, stale path.
+    Checked $Node @('--test',(Join-Path $Repo 'tools\map-pipeline.test.js'))
+    # Pin all asset-collision subprocesses too. No fallback to old D:\ tools.
+    foreach ($name in $BundleNative.Keys) { $null = Hash $BundleNative[$name] }
+    $null = New-Item -ItemType Directory -Path $ToolsRoot -Force
+    foreach ($name in $BundleFiles) {
+        $source = if ($BundleNative.Contains($name)) { $BundleNative[$name] } else { Join-Path (Join-Path $Repo 'tools') $name }
+        $dest = Join-Path $ToolsRoot $name
+        $expected = Hash $source
+        Copy-Item -LiteralPath $source -Destination $dest -Force
+        if ((Hash $dest) -ne $expected) { throw "Tool bundle hash mismatch: $name" }
+    }
+    $toolHashes = [ordered]@{}
+    foreach ($name in $BundleFiles) { $toolHashes[$name] = Hash (Join-Path $ToolsRoot $name) }
+    Checked $Node @($RoutingInstaller,$AC)
+    & (Join-Path $Repo 'tools\build-staged-editor.ps1') -AC $AC -EditorRoot $EditorRoot -ExeName $ExeName -Install -DedicatedPhysics
     $record = [ordered]@{
         commit = $Head; exeSha256 = (Hash $Exe); dllSha256 = (Hash $Dll)
         compilerSha256 = (Hash $Compiler); mapScriptSha256 = (Hash $Script)
         adaptiveStairsPass = $AdaptivePass; missingUiAllowed = [bool]$AllowMissingUi
+        toolHashes = $toolHashes
     }
     $record | ConvertTo-Json | Set-Content -LiteralPath $Manifest -Encoding UTF8
     Write-Host "[OK] MAIN build $Head; matched artifacts recorded in $Manifest"
@@ -90,6 +123,11 @@ if ($Launch -or $LaunchOnly) {
     if ($r.commit -ne $Head -or $r.exeSha256 -ne (Hash $Exe) -or $r.dllSha256 -ne (Hash $Dll) -or
         $r.compilerSha256 -ne (Hash $Compiler) -or $r.mapScriptSha256 -ne (Hash $Script)) {
         throw 'Main artifact hash mismatch; rebuild instead of launching mixed versions'
+    }
+    if (!$r.toolHashes -or @($r.toolHashes.PSObject.Properties).Count -ne $BundleFiles.Count) { throw 'Incomplete tool bundle manifest; rebuild' }
+    foreach ($name in $BundleFiles) {
+        $entry = $r.toolHashes.PSObject.Properties[$name]
+        if (!$entry -or $entry.Value -ne (Hash (Join-Path $ToolsRoot $name))) { throw "Tool bundle hash mismatch: $name" }
     }
     if (!$r.adaptiveStairsPass) { Write-Warning 'Launching a QA build with known failing adaptive stairs regression' }
     if ($r.missingUiAllowed) { Write-Warning 'This build allowed incomplete UI stage markers; inspect the original audit' }

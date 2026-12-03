@@ -7,11 +7,13 @@ param(
     [string]$ExeName = 'WorldEditor_W9_ImGui_x64.exe',
     [switch]$Install,
     [switch]$Launch,
-    [switch]$UpdatePhysics
+    [switch]$UpdatePhysics,
+    [switch]$DedicatedPhysics
 )
 $ErrorActionPreference = 'Stop'
 if ($Launch -and !$Install) { throw '-Launch requires -Install' }
 if ($UpdatePhysics -and !$Install) { throw '-UpdatePhysics requires -Install' }
+if ($DedicatedPhysics -and (!$Install -or $UpdatePhysics)) { throw '-DedicatedPhysics requires -Install and excludes -UpdatePhysics' }
 if ($ExeName -notmatch '^WorldEditor_[A-Za-z0-9_-]+_x64\.exe$') { throw 'Use a distinct WorldEditor_*_x64.exe filename' }
 $Repo = Split-Path -Parent $PSScriptRoot
 $AC = (Resolve-Path -LiteralPath $AC).Path
@@ -29,7 +31,10 @@ if ($Install) {
     $EditorRoot = (Resolve-Path -LiteralPath $EditorRoot).Path
     $Destination = Join-Path $EditorRoot $ExeName
     $Live = Join-Path $EditorRoot 'tools\amphy-editor-physics-live.dll'
-    if (!(Test-Path -LiteralPath $Live -PathType Leaf)) { throw "Current live physics DLL missing: $Live" }
+    if ($DedicatedPhysics) {
+        if (!$env:AMPHY_EDITOR_PHYSICS_DLL -or ![System.IO.Path]::IsPathRooted($env:AMPHY_EDITOR_PHYSICS_DLL) -or
+            !(Test-Path -LiteralPath $env:AMPHY_EDITOR_PHYSICS_DLL -PathType Leaf)) { throw 'Dedicated matched physics DLL missing' }
+    } elseif (!(Test-Path -LiteralPath $Live -PathType Leaf)) { throw "Current live physics DLL missing: $Live" }
     $Physics = Join-Path $Repo 'build-adaptive-stairs\Release\amphy-editor-physics.dll'
     if ($UpdatePhysics -and !(Test-Path -LiteralPath $Physics -PathType Leaf)) { throw "Requested physics DLL missing: $Physics" }
     $running = @(Get-Process -Name 'WorldEditor*' -ErrorAction SilentlyContinue)
