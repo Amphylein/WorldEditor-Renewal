@@ -120,6 +120,14 @@ public:
         return Ready()&&fn&&fn(m_handle)==1;
     }
     bool Ready() const noexcept { return m_handle!=nullptr; }
+    // W14B route timing ABI
+    bool RouteTiming(std::uint32_t& phase,std::uint32_t& arrived,std::uint32_t& blocked,
+                     float& elapsed,float& duration) const noexcept {
+        using Fn=int(*)(void*,std::uint32_t*,std::uint32_t*,std::uint32_t*,float*,float*);
+        const auto fn=m_module?reinterpret_cast<Fn>(GetProcAddress(m_module,"AmphyEditorBridgeRouteTiming")):nullptr;
+        return Ready()&&fn&&fn(m_handle,&phase,&arrived,&blocked,&elapsed,&duration)==1;
+    }
+    // End W14B route timing ABI
     bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
     bool GroundProbe(PhysicsGroundProbe& result) const noexcept {
         const auto fn=m_module?reinterpret_cast<BridgeGroundProbeFn>(GetProcAddress(m_module,"AmphyEditorBridgeGroundProbe")):nullptr;
