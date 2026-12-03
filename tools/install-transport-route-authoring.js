@@ -1,0 +1,194 @@
+// GPL-3.0. Additive transport route authoring overlay for the staged editor.
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const header=path.join(__dirname,'..','ui','TransportRouteDraft.h');
+const draftUi=String.raw`
+    if(inMap&&ready&&scene&&map->IsAbsoluteObjectZ()){
+        using namespace AmphyEditor::TransportDraft;
+        auto& draft=Current();
+        const auto mapName=map->GetMapOutdoorRef().GetName();
+        if(draft.map!=mapName){draft=Draft{};draft.map=mapName;}
+        static std::string transportStatus;
+        static std::string statusMap;
+        if(statusMap!=mapName){transportStatus.clear();statusMap=mapName;}
+        if(!playing){
+            ImGui::SetNextWindowSize(ImVec2(430,440),ImGuiCond_FirstUseEver);
+            if(ImGui::Begin("Transport Routes - Draft")){
+                panelRect();
+                ImGui::TextWrapped("Route authoring only: moving marker, not a physical vehicle.");
+                ImGui::InputInt("Map index",&draft.mapIndex);
+                ImGui::InputInt("Transport ID",&draft.id);
+                ImGui::InputScalar("Model property CRC",ImGuiDataType_U32,&draft.propertyCrc,nullptr,nullptr,"%08X",ImGuiInputTextFlags_CharsHexadecimal);
+                ImGui::Combo("Type",&draft.kind,"Airship\0Ship\0Elevator\0Platform\0Flight\0");
+                bool changed=ImGui::DragFloat("Speed (cm/s)",&draft.speed,10.f,1.f,100000.f,"%.1f",ImGuiSliderFlags_AlwaysClamp);
+                changed=ImGui::Checkbox("Loop",&draft.loop)||changed;
+                ImGui::SameLine();ImGui::Checkbox("Show route",&draft.visible);
+                ImGui::BeginDisabled(draft.stops.size()>=128);
+                if(ImGui::Button("Add at cursor")){
+                    const auto v=scene->GetMouseMapIntersect();
+                    if(Finite({v.x,-v.y,v.z})){
+                        draft.stops.push_back({{v.x,-v.y,v.z},0.f,false});changed=true;
+                    }else transportStatus="Cursor coordinates invalid.";
+                }
+                ImGui::SameLine();
+                if(ImGui::Button("Add waypoint")){
+                    Point p=draft.stops.empty()?Point{0,0,0}:draft.stops.back().xyz;
+                    p[0]+=1000.f;draft.stops.push_back({p,0.f,false});changed=true;
+                }
+                ImGui::EndDisabled();
+                if(ImGui::BeginChild("TransportWaypoints",ImVec2(0,200),true)){
+                    for(size_t i=0;i<draft.stops.size();++i){
+                        ImGui::PushID(static_cast<int>(i));
+                        auto& stop=draft.stops[i];
+                        ImGui::Text("Waypoint %u",static_cast<unsigned>(i+1));
+                        ImGui::SameLine();
+                        const bool remove=ImGui::SmallButton("Remove");
+                        changed=ImGui::DragFloat3("XYZ (cm)",stop.xyz.data(),10.f)||changed;
+                        changed=ImGui::DragFloat("Hold (s)",&stop.dwell,.5f,0.f,86400.f,"%.1f",ImGuiSliderFlags_AlwaysClamp)||changed;
+                        changed=ImGui::Checkbox("Boarding allowed",&stop.boarding)||changed;
+                        ImGui::PopID();
+                        if(remove){draft.stops.erase(draft.stops.begin()+i);changed=true;break;}
+                    }
+                }
+                ImGui::EndChild();
+                if(changed){draft.playing=false;draft.preview=0;}
+                std::string error;
+                const bool valid=Validate(draft,error);
+                if(!valid)ImGui::TextWrapped("%s",error.c_str());
+                ImGui::BeginDisabled(!valid);
+                if(valid){
+                    const double duration=Duration(draft);
+                    ImGui::Text("Route duration: %.2f seconds",duration);
+                    float progress=static_cast<float>(draft.preview/duration);
+                    if(ImGui::SliderFloat("Timeline",&progress,0.f,1.f,"%.3f")){
+                        draft.preview=duration*progress;draft.playing=false;
+                    }
+                    if(ImGui::Button(draft.playing?"Pause preview":"Play preview"))draft.playing=!draft.playing;
+                    ImGui::SameLine();
+                    if(ImGui::Button("Reset preview")){draft.preview=0;draft.playing=false;}
+                }
+                if(ImGui::Button("Copy draft JSON")){
+                    std::string json;if(Json(draft,json,error)){ImGui::SetClipboardText(json.c_str());transportStatus="Draft copied.";}
+                }
+                ImGui::SameLine();
+                if(ImGui::Button("Export new JSON")){
+                    std::string json;
+                    const DWORD attr=GetFileAttributesA(mapName.c_str());
+                    if(!Json(draft,json,error))transportStatus=error;
+                    else if(attr==INVALID_FILE_ATTRIBUTES||!(attr&FILE_ATTRIBUTE_DIRECTORY)||(attr&FILE_ATTRIBUTE_REPARSE_POINT))
+                        transportStatus="Map folder missing or linked. Export refused.";
+                    else{
+                        const auto filename=mapName+"/transport-"+std::to_string(draft.id)+".draft.json";
+                        AmphyEditor::SafeFileOutput out(std::filesystem::path(filename));
+                        auto* file=out.Get();
+                        if(file&&fwrite(json.data(),1,json.size(),file)==json.size()&&out.Commit(false))
+                            transportStatus="Saved new draft: "+filename;
+                        else transportStatus="Export failed or file already exists. Existing files are unchanged.";
+                    }
+                }
+                ImGui::EndDisabled();
+                if(!transportStatus.empty())ImGui::TextWrapped("%s",transportStatus.c_str());
+            }
+            ImGui::End();
+        }
+        // Preview persists in the map viewport, including while walking in Playtest.
+        std::string error;
+        if(draft.playing&&Validate(draft,error)){
+            const double duration=Duration(draft);
+            const double dt=ImGui::GetIO().DeltaTime;
+            if(std::isfinite(dt)&&dt>0&&dt<=.25)draft.preview+=dt;
+            if(draft.preview>=duration){
+                if(draft.loop)draft.preview=std::fmod(draft.preview,duration);
+                else{draft.preview=duration;draft.playing=false;}
+            }
+        }
+    }
+`;
+const draftRender=String.raw`
+    {
+        using namespace AmphyEditor::TransportDraft;
+        const auto& d=Current();
+        if(d.visible&&m_pMapManagerAccessor->IsAbsoluteObjectZ()&&
+           d.map==m_pMapManagerAccessor->GetMapOutdoorRef().GetName()){
+            auto line=[&](Point a,Point b){
+                if(Finite(a)&&Finite(b))RenderLine3d(a[0],-a[1],a[2],b[0],-b[1],b[2]);
+            };
+            auto mark=[&](Point p,float r){
+                line({p[0]-r,p[1],p[2]},{p[0]+r,p[1],p[2]});
+                line({p[0],p[1]-r,p[2]},{p[0],p[1]+r,p[2]});
+                line({p[0],p[1],p[2]-r},{p[0],p[1],p[2]+r});
+            };
+            SetDiffuseColor(.2f,.8f,1.f,1.f);
+            for(size_t i=0;i<d.stops.size();++i){
+                mark(d.stops[i].xyz,80.f);
+                if(i)line(d.stops[i-1].xyz,d.stops[i].xyz);
+            }
+            if(d.loop&&d.stops.size()>1)line(d.stops.back().xyz,d.stops.front().xyz);
+            std::string error;
+            if(Validate(d,error)){
+                SetDiffuseColor(1.f,.8f,.15f,1.f);
+                mark(Sample(d,d.preview),160.f);
+            }
+        }
+    }
+`;
+const edits=[
+ {path:'ModernUI/ModernUI.cpp',old:'#include "ModernUI.h"',new:'#include "ModernUI.h"\n#include "../DataCtrl/TransportRouteDraft.h"\n#include "../DataCtrl/SafeFileOutput.h"'},
+ {path:'ModernUI/ModernUI.cpp',old:'    panelRects.clear();\n',new:'    panelRects.clear();\n'+draftUi.replace('out(std::filesystem::path(filename));','out{std::filesystem::path(filename)};').replaceAll('\\0','\\0')},
+ {path:'Scene/SceneMap.cpp',old:'#include "StdAfx.h"',new:'#include "StdAfx.h"\n#include "../DataCtrl/TransportRouteDraft.h"'},
+ {path:'Scene/SceneMap.cpp',old:'\tSetColorOperation();\n\tif(m_playActive)RenderPlaytest();',new:'\tSetColorOperation();\n'+draftRender+'\tif(m_playActive)RenderPlaytest();'}
+];
+function patchFiles(source){
+    const out={...source};
+    for(const e of edits){
+        const s=out[e.path];
+        if(typeof s!=='string')throw Error('Missing '+e.path);
+        if(s.includes(e.new))continue;
+        if(s.split(e.old).length!==2)throw Error('Missing or ambiguous anchor: '+e.path+' '+e.old);
+        out[e.path]=s.replace(e.old,()=>e.new);
+    }
+    return out;
+}
+function main(){
+    if(!process.argv[2])throw Error('Usage: node tools/install-transport-route-authoring.js <AC_work-editor-test> [--check]');
+    const root=fs.realpathSync(process.argv[2]);
+    if(path.basename(root).toLowerCase()!=='ac_work-editor-test')throw Error('Use isolated AC_work-editor-test only');
+    const editor=path.join(root,'metin2_client','Srcs','Client','WorldEditor');
+    const originals={},files={};
+    for(const e of edits){
+        const file=fs.realpathSync(path.join(editor,e.path)),rel=path.relative(root,file);
+        if(rel.startsWith('..')||path.isAbsolute(rel))throw Error('Source escapes checkout');
+        files[e.path]=file;originals[e.path]=fs.readFileSync(file,'latin1');
+    }
+    const headerDir=fs.realpathSync(path.join(editor,'DataCtrl'));
+    const rel=path.relative(root,headerDir);
+    if(rel.startsWith('..')||path.isAbsolute(rel))throw Error('Header directory escapes checkout');
+    const dest=path.join(headerDir,'TransportRouteDraft.h'),bytes=fs.readFileSync(header);
+    if(fs.existsSync(dest)){
+        if(fs.lstatSync(dest).isSymbolicLink()||!fs.readFileSync(dest).equals(bytes))
+            throw Error('Different transport header already installed. Restore or review manually.');
+    }
+    const out=patchFiles(originals);
+    const changed=Object.keys(out).filter(p=>out[p]!==originals[p]);
+    const addHeader=!fs.existsSync(dest);
+    if(process.argv.includes('--check')){console.log('Transport draft preflight OK; '+changed.length+' source files, header new='+addHeader);return;}
+    if(!changed.length&&!addHeader){console.log('Already installed');return;}
+    const backup=fs.mkdtempSync(path.join(root,'.amphy-transport-draft-backup-'));
+    for(const p of changed){
+        const target=path.join(backup,p);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,originals[p],'latin1');
+        if(fs.readFileSync(target,'latin1')!==originals[p])throw Error('Backup verification failed');
+    }
+    for(const p of changed)if(fs.readFileSync(files[p],'latin1')!==originals[p])throw Error('Source changed during preflight');
+    const attempted=[];let created=false;
+    try{
+        if(addHeader){fs.writeFileSync(dest,bytes,{flag:'wx'});created=true;}
+        for(const p of changed){attempted.push(p);fs.writeFileSync(files[p],out[p],'latin1');if(fs.readFileSync(files[p],'latin1')!==out[p])throw Error('Write verification failed');}
+    }catch(error){
+        for(const p of attempted)fs.writeFileSync(files[p],originals[p],'latin1');
+        if(created)fs.unlinkSync(dest);
+        throw error;
+    }
+    console.log('Transport authoring installed; source backup: '+backup);
+}
+if(require.main===module)main();
+module.exports={edits,patchFiles};
