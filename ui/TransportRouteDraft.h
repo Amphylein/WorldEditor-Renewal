@@ -285,7 +285,7 @@ inline bool ReadJson(std::string_view json,const std::string& expectedMap,Draft&
 
 // Timeline metadata for the visual preview. The physics runtime publishes
 // its own authoritative phase timing in Playtest instead of using this ruler.
-struct VisualPhase { bool moving=false, arrived=false; double elapsed=0, duration=0; };
+struct VisualPhase { bool moving=false, arrived=false; double elapsed=0, duration=0; bool departing=true, landing=true; };
 inline VisualPhase PreviewPhase(const Draft& d,double time){
     std::string error;
     if(!Validate(d,error)||!std::isfinite(time))return {};
@@ -299,7 +299,10 @@ inline VisualPhase PreviewPhase(const Draft& d,double time){
             return {false,wrapped||i!=0,time,stop.dwell};
         time-=stop.dwell;
         const double travel=Travel(d,(i+1)%d.stops.size());
-        if(time<travel)return {true,false,time,travel};
+        if(time<travel){
+            const size_t next=(i+1)%d.stops.size();
+            return {true,false,time,travel,i==0||stop.dwell>0,d.stops[next].dwell>0||(!d.loop&&next+1==d.stops.size())};
+        }
         time-=travel;
     }
     return {false,true,0,0};
@@ -315,8 +318,8 @@ inline ClipSample SelectClip(const Draft& d,VisualPhase p,DurationFn duration){
         const double n=length(slot);return n>0?ClipSample{d.clips[slot],std::fmod((std::max)(0.,seconds),n),false}:ClipSample{};
     };
     if(p.moving){
-        const double landing=(std::min)(length(LandingClip),p.duration);
-        const double takeoff=(std::min)(length(TakeoffClip),(std::max)(0.,p.duration-landing));
+        const double landing=p.landing?(std::min)(length(LandingClip),p.duration):0.;
+        const double takeoff=p.departing?(std::min)(length(TakeoffClip),(std::max)(0.,p.duration-landing)):0.;
         if(takeoff>0&&p.elapsed<takeoff)
             return {d.clips[TakeoffClip],p.elapsed,true};
         if(landing>0&&p.elapsed>=p.duration-landing)
