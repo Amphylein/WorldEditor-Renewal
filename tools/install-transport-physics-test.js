@@ -1,0 +1,91 @@
+// GPL-3.0. Local additive M9 bridge adapter. No active server checkout edits.
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {patchText}=require('./install-imgui-map-files');
+const prefix='metin2_client/Srcs/Client/WorldEditor/';
+const bridgeHeader=fs.readFileSync(path.join(__dirname,'..','ClientSource','WorldEditor','DataCtrl','EditorPhysicsBridge.h'),'utf8');
+const ready='    bool Ready() const noexcept { return m_handle!=nullptr; }';
+const first=bridgeHeader.indexOf('    // Optional M9 physical route test ABI.');
+const last=bridgeHeader.indexOf(ready,first);
+if(first<0||last<=first)throw Error('Missing public route bridge wrapper');
+const wrapper=bridgeHeader.slice(first,last);
+const startOld=String.raw`
+    if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
+    { StopNativePlatforms();LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return; }
+`;
+const startNew=String.raw`
+    const auto& routeDraft=AmphyEditor::TransportDraft::Current();
+    const bool routeRequested=routeDraft.physical&&routeDraft.map==m_pMapManagerAccessor->GetMapOutdoorRef().GetName();
+    if(routeRequested){
+        using namespace AmphyEditor::TransportDraft;
+        std::string error;
+        if(!Validate(routeDraft,error)||!m_nativePlatforms.empty()||routeDraft.speed>1200.f){
+            StopNativePlatforms();
+            LogBox("[ERROR] Route test requires valid draft, no native elevator, speed <=1200 cm/s.");
+            return;
+        }
+        short width=0,height=0;m_pMapAccessor->GetTerrainCount(&width,&height);
+        std::vector<float> keys;keys.reserve(routeDraft.stops.size()*6);
+        for(size_t i=0;i<routeDraft.stops.size();++i){
+            const auto& p=routeDraft.stops[i];
+            if(p.xyz[0]-routeDraft.halfExtentsCm[0]<0||p.xyz[1]-routeDraft.halfExtentsCm[1]<0||
+               p.xyz[0]+routeDraft.halfExtentsCm[0]>=width*25600.f||
+               p.xyz[1]+routeDraft.halfExtentsCm[1]>=height*25600.f){
+                StopNativePlatforms();LogBox("[ERROR] Test deck must stay within the current map.");return;
+            }
+            keys.insert(keys.end(),{p.xyz[0],p.xyz[1],p.xyz[2],static_cast<float>(Travel(routeDraft,i)),p.dwell,p.boarding?1.f:0.f});
+        }
+        if(!m_physicsBridge.RouteAdd(routeDraft.id,routeDraft.mapIndex,routeDraft.halfExtentsCm.data(),
+                 keys.data(),static_cast<unsigned>(routeDraft.stops.size()),routeDraft.loop,error)){
+            StopNativePlatforms();LogBoxf("[ERROR] Route test: %s",error.c_str());return;
+        }
+    }
+    if(!m_physicsBridge.PlayStart(origin,delta,m_playState))
+    {
+        if(routeRequested)m_physicsBridge.RouteClear();
+        StopNativePlatforms();LogBox("[ERROR] No clear walkable spawn within probe. Check floor Z, slope and capsule clearance."); return;
+    }
+`;
+const edits=[
+ {path:'M2PhysicsLib/include/M2Physics/Transport.h',old:'  Snapshot(TransportId transport) const;',new:'  Snapshot(TransportId transport) const;\n  // Read-only body identity for local editor support-ray adapter.\n  [[nodiscard]] BodyHandle DeckBody(TransportId transport) const noexcept;'},
+ {path:'M2PhysicsLib/src/Transport.cpp',old:'bool TransportManager::CombatAllowed(TransportId) const noexcept { return false; }',new:'BodyHandle TransportManager::DeckBody(TransportId transport) const noexcept {\n  const auto found=m_transports.find(transport);\n  return found==m_transports.end()?BodyHandle{}:found->second.body;\n}\nbool TransportManager::CombatAllowed(TransportId) const noexcept { return false; }'},
+ {path:prefix+'DataCtrl/EditorPhysicsBridge.h',old:ready,new:wrapper+ready},
+ {path:prefix+'Scene/SceneMap.cpp',old:startOld.trimEnd(),new:startNew.trimEnd()},
+ {path:prefix+'Scene/SceneMap.cpp',old:'    m_playActive=false;m_playAccumulator=0;\n    StopNativePlatforms();',new:'    m_playActive=false;m_playAccumulator=0;\n    m_physicsBridge.RouteClear();\n    StopNativePlatforms();'},
+ {path:prefix+'Scene/SceneMap.cpp',old:'    if(!m_nativePlatforms.empty())m_playDisplay=m_playState;',new:'    float routePosition[3]{};\n    if(!m_nativePlatforms.empty()||m_physicsBridge.RoutePosition(routePosition))m_playDisplay=m_playState;'}
+];
+function patchFiles(source){const out={...source};for(const e of edits)out[e.path]=patchText(out[e.path],e);return out;}
+function main(){
+ if(!process.argv[2])throw Error('Usage: node tools/install-transport-physics-test.js <AC_work-editor-test> [--check]');
+ const root=fs.realpathSync(process.argv[2]);
+ if(path.basename(root).toLowerCase()!=='ac_work-editor-test')throw Error('Use isolated AC_work-editor-test only');
+ const source={},files={};
+ for(const e of edits){
+  const filename=fs.realpathSync(path.join(root,e.path)),rel=path.relative(root,filename);
+  if(rel.startsWith('..')||path.isAbsolute(rel))throw Error('Path escapes checkout');
+  files[e.path]=filename;source[e.path]=fs.readFileSync(filename,'latin1');
+ }
+ const scene=source[prefix+'Scene/SceneMap.cpp'];
+ if(!scene.includes('TransportRouteDraft.h')||!scene.includes('StartNativePlatforms(platformError)'))
+  throw Error('Install W10 and transport route authoring first.');
+ const physics=fs.readFileSync(path.join(root,'M2PhysicsLib','src','PhysicsWorld.cpp'),'utf8');
+ const facade=fs.readFileSync(path.join(root,'M2PhysicsLib','include','M2Physics','PhysicsFacade.h'),'utf8');
+ if(!physics.includes('AddKinematicHull(')||!facade.includes('GetEditorKinematicWorld()'))
+  throw Error('Install existing W10 platform backend first.');
+ const out=patchFiles(source),changed=Object.keys(out).filter(p=>out[p]!==source[p]);
+ if(process.argv.includes('--check')){console.log('Route physical test adapter preflight OK: '+changed.length+' files');return;}
+ if(!changed.length){console.log('Already installed');return;}
+ const backup=fs.mkdtempSync(path.join(root,'.amphy-transport-physics-backup-'));
+ for(const p of changed){
+  const file=path.join(backup,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,source[p],'latin1');
+  if(fs.readFileSync(file,'latin1')!==source[p])throw Error('Backup verification failed');
+ }
+ for(const p of changed)if(fs.readFileSync(files[p],'latin1')!==source[p])throw Error('Source changed during preflight');
+ const attempted=[];
+ try{
+  for(const p of changed){attempted.push(p);fs.writeFileSync(files[p],out[p],'latin1');if(fs.readFileSync(files[p],'latin1')!==out[p])throw Error('Write verification failed');}
+ }catch(error){for(const p of attempted)fs.writeFileSync(files[p],source[p],'latin1');throw error;}
+ console.log('Route physics adapter installed. Backup: '+backup);
+}
+if(require.main===module)main();
+module.exports={edits,patchFiles};
