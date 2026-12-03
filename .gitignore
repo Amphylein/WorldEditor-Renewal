@@ -399,3 +399,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Consolidated local editor build artifacts and manifests
+/build-main/

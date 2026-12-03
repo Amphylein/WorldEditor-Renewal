@@ -1,5 +1,9 @@
 # Amphy World Editor — integrierter Build-Kandidat
 
+**Aktueller Einstieg: [MAIN-Integration und gemeinsamer Build](docs/MAIN_INTEGRATION.md).**
+Der gemeinsame Entwicklungsbranch ist jetzt `main`. Die folgenden älteren
+Anleitungen sind historische Meilensteine, nicht der aktuelle Build-Pfad.
+
 Basis: Kaptan Yosun's WorldEditor Renewal. Der Upstream-README nennt Mainline,
 DirectX 9, Granny 2.11.8 und DevIL 1.8 static. Das Repository enthält Map-,
 Objekt-, Effekt- und Animationseditor, aber nicht die vollständigen Client-

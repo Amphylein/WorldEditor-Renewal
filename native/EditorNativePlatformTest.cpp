@@ -14,6 +14,9 @@ int main(){
   shape.indices={0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7};
   A::Scene scene;scene.assets={{1,"platform",{shape}}};scene.instances={{1,1,1,{}}};
   check(ConvexVertices(scene,12).size()==8,"closed hull");
+  scene.instances[0].uniformScale=1.5f;
+  bool scaledRejected=false;try{ConvexVertices(scene,12);}catch(...){scaledRejected=true;}
+  check(scaledRejected,"scaled moving hull rejected");scene.instances[0].uniformScale=1.f;
   scene.assets[0].shapes[0].indices.resize(33);
   bool rejected=false;try{ConvexVertices(scene,11);}catch(...){rejected=true;}check(rejected,"open hull rejected");
   std::cout<<"Native M2 platform sampling and closed hull validation passed\n";return 0;

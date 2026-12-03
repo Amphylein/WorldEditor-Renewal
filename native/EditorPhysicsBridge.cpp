@@ -1,6 +1,7 @@
 // GPL-3.0. Local DLL; all allocations/destruction remain in this module.
 #include "../ClientSource/WorldEditor/DataCtrl/EditorPhysicsAbi.h"
 #include "M2Physics/PhysicsFacade.h"
+#include "M2Physics/InstanceScaling.h"
 #include "M2Physics/GroundCharacterController.h"
 #include "M2Physics/Transport.h"
 #include "MapInputs.h"
@@ -175,7 +176,7 @@ extern "C" __declspec(dllexport) void* AmphyEditorBridgeOpenVerified(const wchar
      for(const auto& item:scene.instances)instances.emplace(item.id,&item);
      for(const auto& row:candidate.rows){
       const auto found=instances.find(row.id);
-      if(found==instances.end()||found->second->assetId!=row.asset||found->second->cellId!=row.cell){
+      if(found==instances.end()||found->second->assetId!=row.asset||found->second->cellId!=row.cell||found->second->uniformScale!=row.scale){
        valid=false;break;
       }
      }
@@ -249,7 +250,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgePlatformAdd(void* handle,c
     const auto& tr=instance.transform;
     const float candidate[]={tr.translationCm.x,tr.translationCm.y,tr.translationCm.z,
       tr.rotation.x,tr.rotation.y,tr.rotation.z,tr.rotation.w};
-    if(!SameLivePose(candidate,pose))continue;
+    if(instance.uniformScale!=1.f||!SameLivePose(candidate,pose))continue;
     const auto asset=std::find_if(s->scene.assets.begin(),s->scene.assets.end(),[&](const auto& a){return a.id==instance.assetId;});
     if(asset==s->scene.assets.end())continue;
     size_t triangles=0;bool meshOnly=!asset->shapes.empty();
@@ -530,7 +531,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveReady(void* handle) no
  (void)s;return 0;
 #endif
 }
-extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,const PhysicsInstanceEdit* requests,
+static int editInstances(void* handle,const PhysicsInstanceEditV2* requests,
  std::uint32_t count,char* diagnostic,std::uint32_t diagnosticSize) noexcept {
 #ifndef AMPHY_EDITOR_LIVE_INSTANCES
  (void)handle;(void)requests;(void)count;
@@ -547,16 +548,17 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
   std::set<std::uint32_t> used;
   // Resolve every request against the OLD scene before any mutation.
   for(std::uint32_t i=0;i<count;++i){
-   const auto& r=requests[i];
+   const auto& request=requests[i];const auto& r=request.pose;
+   if(!InstanceScaling::Valid(request.beforeScale)||(!r.remove&&!InstanceScaling::Valid(request.afterScale)))throw std::runtime_error("Invalid instance scale");
    if(r.remove>1||!r.crc||!r.cell||
       LiveCell(r.before[0],r.before[1],idx.width,idx.height)!=r.cell||
       (!r.remove&&LiveCell(r.after[0],r.after[1],idx.width,idx.height)!=r.cell))
     throw std::runtime_error("Invalid live edit or cross-cell move");
    std::uint32_t id=0;
    for(const auto& row:idx.rows){
-    if(row.crc!=r.crc||row.cell!=r.cell)continue;
+    if(row.crc!=r.crc||row.cell!=r.cell||row.scale!=request.beforeScale)continue;
     const auto it=instances.find(row.id);
-    if(it==instances.end())continue;
+    if(it==instances.end()||it->second->uniformScale!=request.beforeScale)continue;
     const auto& t=it->second->transform;
     const float pose[]={t.translationCm.x,t.translationCm.y,t.translationCm.z,
                         t.rotation.x,t.rotation.y,t.rotation.z,t.rotation.w};
@@ -570,6 +572,7 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
    if(!edit.remove){
     if(!SameLivePose(r.after,r.after))throw std::runtime_error("Invalid target pose");
     edit.transform={{r.after[0],r.after[1],r.after[2]},{r.after[3],r.after[4],r.after[5],r.after[6]}};
+    edit.uniformScale=request.afterScale;
    }
    edits.push_back(edit);
   }
@@ -580,7 +583,10 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
    if(edit.remove){
     next.erase(it);
     rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const auto& row){return row.id==edit.id;}),rows.end());
-   }else it->transform=edit.transform;
+   }else{
+    it->transform=edit.transform;it->uniformScale=*edit.uniformScale;
+    for(auto& row:rows)if(row.id==edit.id)row.scale=*edit.uniformScale;
+   }
   }
   std::string error;
   if(!s->facade->EditStaticInstances(edits,1,&error))throw std::runtime_error(error);
@@ -590,6 +596,27 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,cons
  }catch(const std::exception& e){message(diagnostic,diagnosticSize,e.what());return 0;}
  catch(...){message(diagnostic,diagnosticSize,"Unknown live edit error");return 0;}
 #endif
+}
+
+extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEditV2(void* handle,const PhysicsInstanceEditV2* requests,
+ std::uint32_t count,char* diagnostic,std::uint32_t size) noexcept {
+ return editInstances(handle,requests,count,diagnostic,size);
+}
+// Legacy callers can edit only unit-scale records; they cannot accidentally
+// select a non-unit object or reinterpret the new structure size.
+extern "C" __declspec(dllexport) int AmphyEditorBridgeLiveEdit(void* handle,const PhysicsInstanceEdit* requests,
+ std::uint32_t count,char* diagnostic,std::uint32_t size) noexcept {
+ try{
+  if(!requests||!count||count>4096)throw std::runtime_error("Invalid legacy live request");
+  auto* s=static_cast<State*>(handle);
+  if(!s||s->owner!=std::this_thread::get_id())throw std::runtime_error("Invalid owner");
+  if(std::any_of(s->scene.instances.begin(),s->scene.instances.end(),[](const auto& i){return i.uniformScale!=1.f;}))
+   throw std::runtime_error("Scaled scene requires live edit V2");
+  std::vector<PhysicsInstanceEditV2> converted;converted.reserve(count);
+  for(unsigned i=0;i<count;++i)converted.push_back({requests[i],1.f,1.f});
+  return editInstances(handle,converted.data(),count,diagnostic,size);
+ }catch(const std::exception& e){message(diagnostic,size,e.what());return 0;}
+ catch(...){message(diagnostic,size,"Legacy live edit failed");return 0;}
 }
 
 namespace {
@@ -603,7 +630,7 @@ int addPlacedInstance(void* handle,const wchar_t* path,std::uint32_t cell,
    throw std::runtime_error("Invalid placement or cell");
   A::Scene source;A::FileInfo info;std::string error;const auto limits=Limits();
   if(!A::ReadFile(std::filesystem::path(path),source,&info,&error,limits))throw std::runtime_error(error);
-  if(source.assets.size()!=1||source.instances.size()!=1||source.instances[0].assetId!=source.assets[0].id||!identity(source.instances[0].transform))
+  if(source.assets.size()!=1||source.instances.size()!=1||source.instances[0].assetId!=source.assets[0].id||!identity(source.instances[0].transform)||source.instances[0].uniformScale!=1.f)
    throw std::runtime_error("Expected a single reusable asset with identity instance");
   const std::string key=A::HashHex(info.sceneHash);
   if(state->labFacade||state->routeManager||!state->platforms.empty())throw std::runtime_error("Clear moving platforms/collision lab before editing map");

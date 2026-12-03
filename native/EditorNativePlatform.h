@@ -27,7 +27,7 @@ inline bool Identity(const A::Transform& t){return t.translationCm.x==0&&t.trans
 // Jolt MeshShape is static-only. Do not silently fill concave/open meshes.
 inline std::vector<Vec3> ConvexVertices(const A::Scene& scene,unsigned expectedTriangles){
  if(scene.assets.size()!=1||scene.instances.size()!=1||scene.instances[0].assetId!=scene.assets[0].id||
-    !Identity(scene.instances[0].transform)||!expectedTriangles||expectedTriangles>2048)
+    scene.instances[0].uniformScale!=1.f||!Identity(scene.instances[0].transform)||!expectedTriangles||expectedTriangles>2048)
   throw std::runtime_error("Expected bounded reusable platform-only collision");
  std::vector<Vec3> points;
  std::vector<std::array<unsigned,3>> faces;

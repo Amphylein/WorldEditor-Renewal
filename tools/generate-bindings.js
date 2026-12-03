@@ -21,13 +21,16 @@ async function exists(file){
  catch(e){if(e.code==='ENOENT')return false;throw e;}
 }
 async function main(){
- const args=process.argv.slice(2);
+ const args=process.argv.slice(2),allowObjectScale=args.at(-1)==='--experimental-object-scale';
+ if(allowObjectScale)args.pop();
  if(args.length!==4&&args.length!==5)throw Error('Usage: node tools/generate-bindings.js saved-map-folder property-folder "Ymir Work folder" NEW-bindings.json [explicit-bindings.json]');
  const [map,properties,ymir,out,explicit]=args.map(p=>path.resolve(p));
  const s=settings(await fs.readFile(path.join(map,'Setting.txt'),'utf8'));
- const required=new Set();
+ const required=new Set(),scaled=new Set();
  for(let y=0;y<s.height;y++)for(let x=0;x<s.width;x++)
-  for(const item of objects(await fs.readFile(path.join(map,sectorName(x,y),'AreaData.txt'),'utf8')))required.add(String(item.crc));
+  for(const item of objects(await fs.readFile(path.join(map,sectorName(x,y),'AreaData.txt'),'utf8'),{allowObjectScale})){
+   required.add(String(item.crc));if((item.scale??1)!==1)scaled.add(String(item.crc));
+  }
  const found=new Map(),unresolved=[],assets={};
  if(explicit){
   const cfg=validateBindings(JSON.parse((await fs.readFile(explicit,'utf8')).replace(/^\uFEFF/,'')));
@@ -36,14 +39,15 @@ async function main(){
   }
  }
  const missing=new Set([...required].filter(crc=>!Object.hasOwn(assets,crc)));
- const files=[];if(missing.size)await walk(properties,files);
+ const verify=new Set([...missing,...scaled]);
+ const files=[];if(verify.size)await walk(properties,files);
  for(const file of files){
   const st=await fs.stat(file);if(st.size>1024*1024)throw Error('Oversized property: '+file);
   const bytes=await fs.readFile(file);
   // The CRC header is ASCII even if the remaining fields use a legacy codepage.
   // Ignore unused properties before attempting strict UTF-8 decoding.
   const crc=bytes.toString('latin1').split(/\r?\n/,2)[1]?.trim();
-  if(!missing.has(crc))continue;
+  if(!verify.has(crc))continue;
   const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
   const p=property(text);
   if(found.has(p.crc))throw Error('Duplicate used property CRC '+p.crc);
@@ -63,6 +67,13 @@ async function main(){
    }
    assets[crc]={collision:path.relative(path.dirname(out),collision),basis:'render'};
   }catch(e){unresolved.push({crc,type:p.type,name:p.name,model:p.model,reason:e.message});}
+ }
+ for(const crc of scaled){
+  const p=found.get(crc);
+  if(!p||p.type!=='building'||!assets[crc])throw Error('Scaled CRC must resolve to a building property: '+crc);
+  const model=path.join(ymir,...modelRelative(p.model).split('/'));
+  if(!await exists(model))throw Error('Scaled building GR2 missing: '+crc);
+  assets[crc].allowUniformScale=true;
  }
  const result={version:1,attributePolicy:'3d-painted',assets};
  // Partial catalogues are explicitly labelled, never treated as complete.

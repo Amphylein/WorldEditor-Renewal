@@ -37,13 +37,15 @@ class CAreaAccessor : public CArea
 
 		void AddObject (const TObjectData * c_pObjectData);
 		bool GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData);
+		bool CanSetMapObjectScale(DWORD index,float scale);
+		bool SetMapObjectScale(DWORD index,float scale);
 
 		int GetPickedObjectIndex();
 		BOOL IsSelectedObject (DWORD dwIndex);
 		void SelectObject (DWORD dwIndex);
 
 		int GetSelectedObjectCount();
-		const CArea::TObjectData* GetLastSelectedObjectData() const;		// °¡Àå ¸¶Áö¸·¿¡ ¼±ÅÃÇÑ ¿ÀºêÁ§Æ®ÀÇ Á¤º¸(À§Ä¡, È¸Àü µî..)¸¦ ¸®ÅÏ
+		const CArea::TObjectData* GetLastSelectedObjectData() const;		// ê°€ì¥ ë§ˆì§€ë§‰ì— ì„ íƒí•œ ì˜¤ë¸Œì íŠ¸ì˜ ì •ë³´(ìœ„ì¹˜, íšŒì „ ë“±..)ë¥¼ ë¦¬í„´
 
 		BOOL Picking();
 		BOOL PickObject();
@@ -69,7 +71,7 @@ class CAreaAccessor : public CArea
 		// Shadow Map
 		void RenderToShadowMap();
 
-		// °Ç¹° ÅØ½ºÃ³ ¸®·Îµù
+		// ê±´ë¬¼ í…ìŠ¤ì²˜ ë¦¬ë¡œë”©
 		void ReloadBuildingTexture();
 
 	protected:

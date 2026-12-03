@@ -1,7 +1,11 @@
 # Amphy World Editor — agent entry point
 
-Work on feature/amphy-world-editor. Original WorldEditor Renewal baseline
-558266a662228a32ec325b72fd57db23c21b050d. Keep main and upstream unchanged.
+Work on main, the consolidated WorldEditor development branch, per the owner's
+2026-12-03 integration request. Original WorldEditor Renewal baseline
+558266a662228a32ec325b72fd57db23c21b050d. Keep upstream and accepted baseline refs unchanged.
+Read docs/MAIN_INTEGRATION.md first. Fetch current main before every change;
+coordinate shared files and integrate small reviewable commits without force-push.
+Do not restage or replace the user's private local source checkout.
 
 Read README_AMPHY.md, docs/ROADMAP.md, docs/MAP_AND_PHYSICS.md,
 docs/QUEST_AREAS_AND_MCP.md docs/W4_PROGRESS.md and docs/W5_W7_PROGRESS.md before editing. Inspect the actual source and

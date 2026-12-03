@@ -1,5 +1,9 @@
 # World Editor roadmap
 
+2026-12-03: main consolidates common W9/W10, static native object scaling and
+W14 transport. See [MAIN integration](MAIN_INTEGRATION.md). Combined Windows
+acceptance is open; previous individual builds are not evidence of it.
+
 Status: 30 Nov 2026. Preserve upstream editor functionality, build on existing
 map/terrain/effect/object systems, and add the shared 3D runtime in stages.
 No invented percent-complete estimate.
