@@ -1,6 +1,7 @@
 // GPL-3.0. Authoring/visual preview only, not a second gameplay runtime.
 #pragma once
 #include <array>
+#include <algorithm>
 #include <charconv>
 #include <limits>
 #include <string_view>
@@ -19,6 +20,13 @@ struct Draft {
     std::string map;
     int mapIndex=9001, id=1, kind=0;
     unsigned propertyCrc=0;
+    // The model is a separate preview resource, not a placed static object.
+    Point visualOffsetCm{0,0,0};
+    float visualYaw=0,visualScale=1;
+    // idle, takeoff, flight, landing, stop; -1 = no assigned clip.
+    std::array<int,5> clips{-1,-1,-1,-1,-1};
+    int previewClip=-1; // transient manual override (edit mode only)
+    bool showModel=true;
     float speed=600.f;
     bool loop=true, visible=true, playing=false, physical=false;
     Point halfExtentsCm{200,200,20};
@@ -53,6 +61,11 @@ inline bool Validate(const Draft& d,std::string& error){
        d.halfExtentsCm[2]<5||d.halfExtentsCm[0]>5000||d.halfExtentsCm[1]>5000||d.halfExtentsCm[2]>500){
         error="Invalid test deck half extents (X/Y 60-5000, Z 5-500 cm).";return false;
     }
+    if(!Finite(d.visualOffsetCm)||!std::isfinite(d.visualYaw)||std::abs(d.visualYaw)>360.f||
+       !std::isfinite(d.visualScale)||d.visualScale<.01f||d.visualScale>100.f){
+        error="Invalid visual transform.";return false;
+    }
+    for(int clip:d.clips)if(clip< -1||clip>4095){error="Invalid embedded clip index.";return false;}
     for(size_t i=0;i<d.stops.size();++i){
         const auto& s=d.stops[i];
         if(!Finite(s.xyz)||!std::isfinite(s.dwell)||s.dwell<0||s.dwell>86400.f||
@@ -109,9 +122,12 @@ inline Point Sample(const Draft& d,double time){
 inline bool Json(const Draft& d,std::string& output,std::string& error){
     if(!Validate(d,error))return false;
     std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(17);
-    s<<"{\n  \"schemaVersion\": 1,\n  \"draftOnly\": true,\n  \"mapName\": \""<<d.map
+    s<<"{\n  \"schemaVersion\": 2,\n  \"draftOnly\": true,\n  \"mapName\": \""<<d.map
      <<"\",\n  \"mapIndex\": "<<d.mapIndex<<",\n  \"transportId\": "<<d.id
      <<",\n  \"kind\": \""<<Kind(d.kind)<<"\",\n  \"propertyCrc\": "<<d.propertyCrc
+     <<",\n  \"visualOffsetCm\": ["<<d.visualOffsetCm[0]<<", "<<d.visualOffsetCm[1]<<", "<<d.visualOffsetCm[2]<<"]"
+     <<",\n  \"visualYaw\": "<<d.visualYaw<<",\n  \"visualScale\": "<<d.visualScale
+     <<",\n  \"clips\": ["<<d.clips[0]<<", "<<d.clips[1]<<", "<<d.clips[2]<<", "<<d.clips[3]<<", "<<d.clips[4]<<"]"
      <<",\n  \"units\": \"cm\",\n  \"coordinateSystem\": \"map-local-z-up\",\n"
      <<"  \"interpolation\": \"linear\",\n  \"speedCmPerSecond\": "<<d.speed
      <<",\n  \"halfExtentsCm\": ["<<d.halfExtentsCm[0]<<", "<<d.halfExtentsCm[1]<<", "<<d.halfExtentsCm[2]<<"]"
@@ -126,7 +142,7 @@ inline bool Json(const Draft& d,std::string& output,std::string& error){
     }
     s<<"  ]\n}\n";output=s.str();return true;
 }
-// Strict importer for our own version-1 draft format. Field order is fixed;
+// Strict importer for our own version-1/2 draft format. Field order is fixed;
 // unknown versions, keys, escaped strings and edited travel durations fail closed.
 // This deliberately is not a general JSON library or a game-server config loader.
 namespace Detail {
@@ -180,6 +196,15 @@ public:
         double n=0;if(!Number(n)||n<0||n>double((std::numeric_limits<unsigned>::max)())||std::floor(n)!=n)return false;
         value=static_cast<unsigned>(n);return true;
     }
+    bool ClipIndex(int& value){
+        double n=0;if(!Number(n)||n< -1||n>4095||std::floor(n)!=n)return false;
+        value=static_cast<int>(n);return true;
+    }
+    bool Clips(std::array<int,5>& values){
+        if(!Take('['))return false;
+        for(size_t i=0;i<values.size();++i)if((i&&!Take(','))||!ClipIndex(values[i]))return false;
+        return Take(']');
+    }
     bool PositiveInt(int& value){
         unsigned n=0;if(!Unsigned(n)||!n||n>static_cast<unsigned>((std::numeric_limits<int>::max)()))return false;
         value=static_cast<int>(n);return true;
@@ -202,14 +227,18 @@ inline bool ReadJson(std::string_view json,const std::string& expectedMap,Draft&
     if(json.empty()||json.size()>262144||!PlainMap(expectedMap))return fail("Invalid or oversized draft.");
     Detail::Reader r(json);Draft d;unsigned version=0;bool draftOnly=false;
     std::string kind,units,coord,interpolation;
-    if(!r.Take('{')||!r.Key("schemaVersion")||!r.Unsigned(version)||version!=1||
+    if(!r.Take('{')||!r.Key("schemaVersion")||!r.Unsigned(version)||(version!=1&&version!=2)||
        !r.Next("draftOnly")||!r.Bool(draftOnly)||!draftOnly||
        !r.Next("mapName")||!r.String(d.map)||d.map!=expectedMap||
        !r.Next("mapIndex")||!r.PositiveInt(d.mapIndex)||
        !r.Next("transportId")||!r.PositiveInt(d.id)||
        !r.Next("kind")||!r.String(kind)||
-       !r.Next("propertyCrc")||!r.Unsigned(d.propertyCrc)||
-       !r.Next("units")||!r.String(units)||units!="cm"||
+       !r.Next("propertyCrc")||!r.Unsigned(d.propertyCrc))
+        return fail("Unsupported draft format, version or map. Use the original exported field order.");
+    if(version==2&&(!r.Next("visualOffsetCm")||!r.Vec(d.visualOffsetCm)||
+       !r.Next("visualYaw")||!r.Float(d.visualYaw)||!r.Next("visualScale")||!r.Float(d.visualScale)||
+       !r.Next("clips")||!r.Clips(d.clips)))return fail("Invalid visual or embedded clip configuration.");
+    if(!r.Next("units")||!r.String(units)||units!="cm"||
        !r.Next("coordinateSystem")||!r.String(coord)||coord!="map-local-z-up"||
        !r.Next("interpolation")||!r.String(interpolation)||interpolation!="linear"||
        !r.Next("speedCmPerSecond")||!r.Float(d.speed)||
@@ -239,5 +268,51 @@ inline bool ReadJson(std::string_view json,const std::string& expectedMap,Draft&
             return fail("Travel duration disagrees with route speed and distance.");
     }
     output=std::move(d);return true;
+}
+
+// Timeline metadata for the visual preview. The physics runtime publishes
+// its own authoritative phase timing in Playtest instead of using this ruler.
+struct VisualPhase { bool moving=false, arrived=false; double elapsed=0, duration=0; };
+inline VisualPhase PreviewPhase(const Draft& d,double time){
+    std::string error;
+    if(!Validate(d,error)||!std::isfinite(time))return {};
+    time=(std::max)(0.,time);
+    const double total=Duration(d);
+    const bool wrapped=d.loop&&time>=total;
+    if(d.loop)time=std::fmod(time,total);
+    for(size_t i=0;i<d.stops.size();++i){
+        const auto& stop=d.stops[i];
+        if(time<stop.dwell||(!d.loop&&i+1==d.stops.size()))
+            return {false,wrapped||i!=0,time,stop.dwell};
+        time-=stop.dwell;
+        const double travel=Travel(d,(i+1)%d.stops.size());
+        if(time<travel)return {true,false,time,travel};
+        time-=travel;
+    }
+    return {false,true,0,0};
+}
+enum ClipSlot { IdleClip, TakeoffClip, FlightClip, LandingClip, StopClip };
+struct ClipSample { int clip=-1; double seconds=0; bool once=false; };
+// Clip selection is based on route time, not render FPS. Landing receives
+// the last part of the movement interval; takeoff never extends route time.
+template<class DurationFn>
+inline ClipSample SelectClip(const Draft& d,VisualPhase p,DurationFn duration){
+    auto length=[&](int slot){const int clip=d.clips[slot];const double n=clip>=0?duration(clip):0.;return std::isfinite(n)&&n>0?n:0.;};
+    auto loop=[&](int slot,double seconds)->ClipSample{
+        const double n=length(slot);return n>0?ClipSample{d.clips[slot],std::fmod((std::max)(0.,seconds),n),false}:ClipSample{};
+    };
+    if(p.moving){
+        const double landing=(std::min)(length(LandingClip),p.duration);
+        const double takeoff=(std::min)(length(TakeoffClip),(std::max)(0.,p.duration-landing));
+        if(takeoff>0&&p.elapsed<takeoff)
+            return {d.clips[TakeoffClip],p.elapsed,true};
+        if(landing>0&&p.elapsed>=p.duration-landing)
+            return {d.clips[LandingClip],(std::max)(0.,p.elapsed-(p.duration-landing)),true};
+        auto clip=loop(FlightClip,p.elapsed-takeoff);
+        return clip.clip>=0?clip:loop(IdleClip,p.elapsed);
+    }
+    const double stop=p.arrived?length(StopClip):0.;
+    if(stop>0&&p.elapsed<stop)return {d.clips[StopClip],p.elapsed,true};
+    return loop(IdleClip,p.elapsed-stop);
 }
 }
