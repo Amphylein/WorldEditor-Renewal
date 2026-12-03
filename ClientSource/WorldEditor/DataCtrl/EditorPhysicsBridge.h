@@ -99,6 +99,26 @@ public:
         auto fn=m_module?reinterpret_cast<BridgePlatformClearFn>(GetProcAddress(m_module,"AmphyEditorBridgePlatformClear")):nullptr;
         return Ready()&&fn&&fn(m_handle)==1;
     }
+    // Optional M9 physical route test ABI. No C++ types cross the DLL.
+    bool RouteAdd(std::uint64_t id,std::int32_t mapIndex,const float* half,const float* keys,
+                  std::uint32_t count,bool loop,std::string& error) const {
+        using Fn=int(*)(void*,std::uint64_t,std::int32_t,const float*,const float*,std::uint32_t,int,char*,std::uint32_t);
+        const auto fn=m_module?reinterpret_cast<Fn>(GetProcAddress(m_module,"AmphyEditorBridgeRouteAdd")):nullptr;
+        if(!Ready()||!fn){error="Install the M9 route test DLL.";return false;}
+        char diagnostic[1024]{};
+        if(fn(m_handle,id,mapIndex,half,keys,count,loop?1:0,diagnostic,sizeof(diagnostic))!=1){error=diagnostic;return false;}
+        return true;
+    }
+    bool RoutePosition(float* xyz) const noexcept {
+        using Fn=int(*)(void*,float*);
+        const auto fn=m_module?reinterpret_cast<Fn>(GetProcAddress(m_module,"AmphyEditorBridgeRoutePosition")):nullptr;
+        return Ready()&&fn&&fn(m_handle,xyz)==1;
+    }
+    bool RouteClear() const noexcept {
+        using Fn=int(*)(void*);
+        const auto fn=m_module?reinterpret_cast<Fn>(GetProcAddress(m_module,"AmphyEditorBridgeRouteClear")):nullptr;
+        return Ready()&&fn&&fn(m_handle)==1;
+    }
     bool Ready() const noexcept { return m_handle!=nullptr; }
     bool PlayAvailable() const noexcept { return Ready() && m_playStart && m_playStep; }
     bool GroundProbe(PhysicsGroundProbe& result) const noexcept {
