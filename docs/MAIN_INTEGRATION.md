@@ -47,6 +47,24 @@ If the audit reports gaps, keep its full output. Repair the identified
 missing overlay(s) against the actual staged sources before building.
 Do not rerun an older bundle over an already patched newer source.
 
+For the specific 33/40 audit result (property folders already installed,
+seven environment/spawn UI markers absent), use the transactional completion
+installer rather than running eight older patches individually:
+
+    $AC = "$env:USERPROFILE\Desktop\AC_work-editor-test"
+    node .\tools\install-main-ui-completion.js "$AC" --check
+    if ($LASTEXITCODE -ne 0) { throw "UI preflight failed" }
+    node .\tools\install-main-ui-completion.js "$AC"
+    if ($LASTEXITCODE -ne 0) { throw "UI completion failed" }
+
+It checks all eight dependent stages in memory, including optional environment,
+validates the resulting feature audit and creates one verified source backup.
+The newer object explorer hierarchy hook is preserved. An unknown local anchor
+or partially installed sequence is refused without source writes; send the
+reported stage/anchor rather than restoring or reinstalling unrelated patches.
+The local Windows build and actual UI remain to be tested.
+
+
 Build the matched main native tools, all public Node regression files,
 native CTest suite, and staged Debug x64 editor:
 
