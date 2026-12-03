@@ -79,3 +79,32 @@ test('scale request fields preserve existing placement flags and dispatch',()=>{
   assert.throws(()=>patchOne(before+before,request),/ambiguous/);
  }
 });
+
+test('scale dispatch is independent of existing no-change checks',()=>{
+ const {edits}=require('../native/object-scale-overlay.json');
+ const transforms=edits.filter(e=>e.path.endsWith('/ModernUI/ObjectTransforms.h'));
+ const dispatch=transforms.find(e=>e.neu.includes('if(r.scaleEdit)'));
+ const helper=transforms.find(e=>e.neu.includes('inline const char* ApplyScale'));
+ assert.ok(dispatch&&helper);
+ assert.ok(helper.neu.includes('!Capture(map,actual)||actual!=selected||!CanScale(actual,target)'));
+ assert.ok(helper.neu.includes('map.GetCollisionOverlayGeneration()!=generation'));
+ assert.ok(helper.neu.includes('scene.PlaytestActive()||scene.PlaytestPreparing()'));
+ const phase='    AmphyEditorDiag::Phase("object transform dispatch");\n    if(r.selected){';
+ const mapGuard='    if(!allowed||!map||!scene){reject("stale map or playtest");return;}\n';
+ for(const noChange of [
+  '        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0){status="No changes";return;}',
+  '        if(r.height==0&&r.yaw==0&&r.pitch==0&&r.roll==0&&!r.extraFlag){status="No changes";return;}',
+  '        if (NothingToDo(r)) return;',
+  ''
+ ]){
+  const before=mapGuard+phase+'\n        Selection actual;\n'+noChange+'\n        map->BackupObject();\n    }';
+  const after=patchOne(before,dispatch);
+  assert.equal(after.replace(dispatch.neu,dispatch.old),before);
+  assert.ok(after.indexOf('if(r.scaleEdit)')>after.indexOf(mapGuard));
+  assert.ok(after.indexOf('if(r.scaleEdit)')<after.indexOf('if(r.selected){'));
+  assert.ok(after.includes('if(!r.selected){reject("scale requires a selected object");return;}'));
+  assert.ok(after.includes('status=ApplyScale(*scene,*map,r.selection,r.generation,r.scaleTarget);'));
+  assert.equal(patchOne(after,dispatch),after);
+  assert.throws(()=>patchOne(before+before,dispatch),/ambiguous/);
+ }
+});
