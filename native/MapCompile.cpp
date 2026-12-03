@@ -1,6 +1,7 @@
 // GPL-3.0. Local map compilation against the owner's shared physics and LZO.
 // The input directory is a private compiler staging area, not a game map.
 #include "M2Physics/AmphyCol.h"
+#include "M2Physics/InstanceScaling.h"
 #include "M2Physics/PhysicsFacade.h"
 #include "M2Physics/TerrainCollision.h"
 #include "minilzo.h"
@@ -106,7 +107,7 @@ void build(const fs::path& input,const fs::path& output) {
  std::string magic,name;unsigned version,width,height,assetCount,objectCount;
  readValue(plan,magic);readValue(plan,version);readValue(plan,name);
  readValue(plan,width);readValue(plan,height);readValue(plan,assetCount);readValue(plan,objectCount);
- require(magic=="AMPHYMAPPLAN"&&version==1&&width>0&&height>0&&width<=64&&height<=64&&width*height<=64&&assetCount<=10000&&objectCount<=100000&&name.size()<=128&&name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos,"Invalid compile plan header");
+ require(magic=="AMPHYMAPPLAN"&&(version==1||version==2)&&width>0&&height>0&&width<=64&&height<=64&&width*height<=64&&assetCount<=10000&&objectCount<=100000&&name.size()<=128&&name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos,"Invalid compile plan header");
  A::Scene scene;scene.name=name;
  std::string error;
  A::Limits limits;limits.maxFileBytes=512ull*1024*1024;limits.maxVertices=4000000;limits.maxIndices=12000000;
@@ -129,7 +130,7 @@ void build(const fs::path& input,const fs::path& output) {
   require(basis=="render"||basis=="map-local","Invalid asset basis");
   A::Scene source;
   requireStatus(A::ReadFile(input/("asset-"+std::to_string(i+1)+".amphycol"),source,nullptr,&error,limits),"Asset read",error);
-  require(source.assets.size()==1&&source.instances.size()==1&&source.instances[0].assetId==source.assets[0].id&&identity(source.instances[0].transform),"Expected reusable asset-local sidecar with one identity instance");
+  require(source.assets.size()==1&&source.instances.size()==1&&source.instances[0].assetId==source.assets[0].id&&identity(source.instances[0].transform)&&source.instances[0].uniformScale==1.0f,"Expected reusable asset-local sidecar with one identity, unit-scale instance");
   auto asset=std::move(source.assets[0]);asset.id=sectors+i+1;
   asset.name="object-asset-"+std::to_string(i+1);
   require(!asset.shapes.empty(),"Empty collision asset");
@@ -140,12 +141,14 @@ void build(const fs::path& input,const fs::path& output) {
   scene.assets.push_back(std::move(asset));
  }
  for(unsigned i=0;i<objectCount;++i){
-  unsigned assetId;Vec3 p;Quaternion q;
+  unsigned assetId;Vec3 p;Quaternion q;float scale=1.0f;
   readValue(plan,assetId);readValue(plan,p.x);readValue(plan,p.y);readValue(plan,p.z);
   readValue(plan,q.x);readValue(plan,q.y);readValue(plan,q.z);readValue(plan,q.w);
+  if(version==2)readValue(plan,scale);
+  require(InstanceScaling::Valid(scale),"Invalid uniform instance scale");
   require(assetId>0&&assetId<=assetCount&&finite(p)&&p.x>=0&&p.y>=0&&p.x<width*SectorCm&&p.y<height*SectorCm,"Object outside map or invalid asset");
   const auto cx=static_cast<unsigned>(p.x)/SectorCm,cy=static_cast<unsigned>(p.y)/SectorCm;
-  A::Instance instance;instance.id=sectors+i+1;instance.assetId=sectors+assetId;instance.cellId=cy*width+cx+1;instance.transform={p,q};
+  A::Instance instance;instance.id=sectors+i+1;instance.assetId=sectors+assetId;instance.cellId=cy*width+cx+1;instance.transform={p,q};instance.uniformScale=scale;
   scene.instances.push_back(instance);
  }
  plan>>std::ws;require(plan.eof()&&!plan.bad(),"Trailing compile plan data");
