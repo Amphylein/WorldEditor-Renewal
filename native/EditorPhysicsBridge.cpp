@@ -343,14 +343,14 @@ extern "C" __declspec(dllexport) int AmphyEditorBridgeRoutePosition(void* handle
 }
 // Optional visual phase ABI.
 extern "C" __declspec(dllexport) int AmphyEditorBridgeRouteTiming(void* handle,
- std::uint32_t* phase,std::uint32_t* arrived,std::uint32_t* blocked,float* elapsed,float* duration) noexcept {
+ std::uint32_t* phase,std::uint32_t* arrived,std::uint32_t* blocked,std::uint32_t* segment,float* elapsed,float* duration) noexcept {
  try{
   auto* s=static_cast<State*>(handle);
   if(!s||s->owner!=std::this_thread::get_id()||!s->routeManager||
-     !phase||!arrived||!blocked||!elapsed||!duration)return 0;
+     !phase||!arrived||!blocked||!segment||!elapsed||!duration)return 0;
   auto snapshot=s->routeManager->Snapshot(s->routeId);
   if(!snapshot||!s->routeManager->PhaseTiming(s->routeId,*elapsed,*duration))return 0;
-  *phase=snapshot->phase==TransportPhase::Moving?1u:0u;
+  *phase=snapshot->phase==TransportPhase::Moving?1u:0u;*segment=snapshot->routeSegment;
   if(!*phase)*elapsed=s->routeDockAge;
   *arrived=s->routeArrived?1u:0u;*blocked=s->routeBlocked?1u:0u;
   return 1;
