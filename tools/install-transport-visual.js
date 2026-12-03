@@ -126,11 +126,14 @@ void CSceneMap::RenderRouteVisual()
         if(!d.physical||!m_physicsBridge.RoutePosition(center.data())){
             ClearRouteVisual();return;
         }
-        std::uint32_t moving=0,arrived=0,blocked=0;float elapsed=0,duration=0;
-        if(!m_physicsBridge.RouteTiming(moving,arrived,blocked,elapsed,duration)){
+        std::uint32_t moving=0,arrived=0,blocked=0,segment=0;float elapsed=0,duration=0;
+        if(!m_physicsBridge.RouteTiming(moving,arrived,blocked,segment,elapsed,duration)){
             ClearRouteVisual();m_routeVisualStatus="Update the W14B physics DLL for animation timing.";return;
         }
-        phase={moving!=0,arrived!=0,elapsed,duration};
+        if(segment>=d.stops.size()){ClearRouteVisual();return;}
+        const auto next=(static_cast<size_t>(segment)+1)%d.stops.size();
+        phase={moving!=0,arrived!=0,elapsed,duration,
+               segment==0||d.stops[segment].dwell>0,d.stops[next].dwell>0||(!d.loop&&next+1==d.stops.size())};
     }
     try{
         if(!m_routeVisual)m_routeVisual=new RouteVisual;
