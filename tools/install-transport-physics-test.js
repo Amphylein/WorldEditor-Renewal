@@ -66,8 +66,10 @@ function main(){
   files[e.path]=filename;source[e.path]=fs.readFileSync(filename,'latin1');
  }
  const scene=source[prefix+'Scene/SceneMap.cpp'];
- if(!scene.includes('TransportRouteDraft.h')||!scene.includes('StartNativePlatforms(platformError)'))
-  throw Error('Install W10 and transport route authoring first.');
+ if(!scene.includes('TransportRouteDraft.h'))
+  throw Error('Transport authoring missing: install-transport-route-authoring.js must pass and be applied first.');
+ if(!/StartNativePlatforms\s*\(\s*platformError\s*\)/.test(scene))
+  throw Error('W10 native platform registration hook missing. Check the installed elevator backend; do not overwrite a working local variant.');
  const physics=fs.readFileSync(path.join(root,'M2PhysicsLib','src','PhysicsWorld.cpp'),'utf8');
  const facade=fs.readFileSync(path.join(root,'M2PhysicsLib','include','M2Physics','PhysicsFacade.h'),'utf8');
  if(!physics.includes('AddKinematicHull(')||!facade.includes('GetEditorKinematicWorld()'))
