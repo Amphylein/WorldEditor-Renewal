@@ -56,3 +56,26 @@ test('legacy encoded MapAccessorArea.h comments are preserved byte for byte',()=
   assert.throws(()=>patchOne(input+input,edit),/ambiguous/);
  }
 });
+
+test('scale request fields preserve existing placement flags and dispatch',()=>{
+ const {edits}=require('../native/object-scale-overlay.json');
+ const transforms=edits.filter(e=>e.path.endsWith('/ModernUI/ObjectTransforms.h'));
+ const request=transforms.find(e=>e.neu.includes('bool scaleEdit=false;'));
+ const dispatch=transforms.find(e=>e.neu.includes('if(r.scaleEdit)'));
+ assert.ok(request&&dispatch);
+ for(const flags of [
+  '    bool selected=false,grid=false,random=false;',
+  '    bool selected=false,grid=false,random=false,extraExistingFlag=false;',
+  '    bool selected = false;\n    bool grid = false;\n    bool random = false;'
+ ]){
+  const before='struct Request {\n'+flags+'\n    Selection selection;\n};\ninline Request pending;\n'+dispatch.old;
+  const apply=s=>[request,dispatch].reduce(patchOne,s);
+  const after=apply(before);
+  assert.ok(after.includes(flags));
+  assert.ok(after.includes('bool scaleEdit=false;\n    float scaleTarget=1.f;'));
+  assert.ok(after.includes('if(r.scaleEdit)'));
+  assert.equal(apply(after),after);
+  assert.equal(after.replace(request.neu,request.old).replace(dispatch.neu,dispatch.old),before);
+  assert.throws(()=>patchOne(before+before,request),/ambiguous/);
+ }
+});
