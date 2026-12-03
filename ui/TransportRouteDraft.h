@@ -1,12 +1,16 @@
 // GPL-3.0. Authoring/visual preview only, not a second gameplay runtime.
 #pragma once
 #include <array>
+#include <charconv>
+#include <limits>
+#include <string_view>
 #include <cmath>
 #include <iomanip>
 #include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace AmphyEditor::TransportDraft {
 using Point = std::array<float,3>;
@@ -121,5 +125,119 @@ inline bool Json(const Draft& d,std::string& output,std::string& error){
         s<<"\n";
     }
     s<<"  ]\n}\n";output=s.str();return true;
+}
+// Strict importer for our own version-1 draft format. Field order is fixed;
+// unknown versions, keys, escaped strings and edited travel durations fail closed.
+// This deliberately is not a general JSON library or a game-server config loader.
+namespace Detail {
+class Reader {
+    std::string_view text;size_t pos=0;
+    void Skip(){while(pos<text.size()&&(text[pos]==' '||text[pos]=='\t'||text[pos]=='\r'||text[pos]=='\n'))++pos;}
+    static bool Digit(char c){return c>='0'&&c<='9';}
+public:
+    explicit Reader(std::string_view s):text(s){}
+    bool Take(char c){Skip();if(pos>=text.size()||text[pos]!=c)return false;++pos;return true;}
+    bool Literal(std::string_view s){Skip();if(text.substr(pos,s.size())!=s)return false;pos+=s.size();return true;}
+    bool End(){Skip();return pos==text.size();}
+    bool String(std::string& value){
+        if(!Take('"'))return false;
+        const size_t start=pos;
+        while(pos<text.size()&&text[pos]!='"'){
+            const auto c=static_cast<unsigned char>(text[pos]);
+            if(c<32||c>126||c=='\\')return false;
+            ++pos;
+        }
+        if(pos>=text.size())return false;
+        value=std::string(text.substr(start,pos-start));++pos;return true;
+    }
+    bool Key(std::string_view key){std::string value;return String(value)&&value==key&&Take(':');}
+    bool Next(std::string_view key){return Take(',')&&Key(key);}
+    bool Number(double& value){
+        Skip();const size_t start=pos;
+        if(pos<text.size()&&text[pos]=='-')++pos;
+        if(pos==text.size()||!Digit(text[pos]))return false;
+        if(text[pos]=='0')++pos;
+        else while(pos<text.size()&&Digit(text[pos]))++pos;
+        if(pos<text.size()&&text[pos]=='.'){
+            ++pos;const size_t digits=pos;
+            while(pos<text.size()&&Digit(text[pos]))++pos;
+            if(digits==pos)return false;
+        }
+        if(pos<text.size()&&(text[pos]=='e'||text[pos]=='E')){
+            ++pos;if(pos<text.size()&&(text[pos]=='+'||text[pos]=='-'))++pos;
+            const size_t digits=pos;while(pos<text.size()&&Digit(text[pos]))++pos;
+            if(digits==pos)return false;
+        }
+        const char* end=text.data()+pos;
+        const auto result=std::from_chars(text.data()+start,end,value,std::chars_format::general);
+        return result.ec==std::errc{}&&result.ptr==end&&std::isfinite(value);
+    }
+    bool Float(float& value){
+        double n=0;if(!Number(n)||std::abs(n)>100000000.)return false;
+        value=static_cast<float>(n);return true;
+    }
+    bool Unsigned(unsigned& value){
+        double n=0;if(!Number(n)||n<0||n>double((std::numeric_limits<unsigned>::max)())||std::floor(n)!=n)return false;
+        value=static_cast<unsigned>(n);return true;
+    }
+    bool PositiveInt(int& value){
+        unsigned n=0;if(!Unsigned(n)||!n||n>static_cast<unsigned>((std::numeric_limits<int>::max)()))return false;
+        value=static_cast<int>(n);return true;
+    }
+    bool Bool(bool& value){
+        if(Literal("true")){value=true;return true;}
+        if(Literal("false")){value=false;return true;}return false;
+    }
+    bool Vec(Point& p){return Take('[')&&Float(p[0])&&Take(',')&&Float(p[1])&&Take(',')&&Float(p[2])&&Take(']');}
+    bool Identity(){
+        double a=0,b=0,c=0,d=0;
+        return Take('[')&&Number(a)&&Take(',')&&Number(b)&&Take(',')&&Number(c)&&Take(',')&&Number(d)&&Take(']')&&
+               a==0&&b==0&&c==0&&d==1;
+    }
+};
+}
+inline bool ReadJson(std::string_view json,const std::string& expectedMap,Draft& output,std::string& error){
+    error.clear();
+    auto fail=[&](const char* message){error=message;return false;};
+    if(json.empty()||json.size()>262144||!PlainMap(expectedMap))return fail("Invalid or oversized draft.");
+    Detail::Reader r(json);Draft d;unsigned version=0;bool draftOnly=false;
+    std::string kind,units,coord,interpolation;
+    if(!r.Take('{')||!r.Key("schemaVersion")||!r.Unsigned(version)||version!=1||
+       !r.Next("draftOnly")||!r.Bool(draftOnly)||!draftOnly||
+       !r.Next("mapName")||!r.String(d.map)||d.map!=expectedMap||
+       !r.Next("mapIndex")||!r.PositiveInt(d.mapIndex)||
+       !r.Next("transportId")||!r.PositiveInt(d.id)||
+       !r.Next("kind")||!r.String(kind)||
+       !r.Next("propertyCrc")||!r.Unsigned(d.propertyCrc)||
+       !r.Next("units")||!r.String(units)||units!="cm"||
+       !r.Next("coordinateSystem")||!r.String(coord)||coord!="map-local-z-up"||
+       !r.Next("interpolation")||!r.String(interpolation)||interpolation!="linear"||
+       !r.Next("speedCmPerSecond")||!r.Float(d.speed)||
+       !r.Next("halfExtentsCm")||!r.Vec(d.halfExtentsCm)||
+       !r.Next("loop")||!r.Bool(d.loop)||!r.Next("route")||!r.Take('['))
+        return fail("Unsupported draft format, version or map. Use the original exported field order.");
+    d.kind=-1;for(int k=0;k<5;++k)if(kind==Kind(k)){d.kind=k;break;}
+    std::vector<double> travel;
+    if(!r.Take(']'))for(;;){
+        if(d.stops.size()>=128)return fail("Too many waypoints.");
+        Stop stop;double seconds=0;
+        if(!r.Take('{')||!r.Key("positionCm")||!r.Vec(stop.xyz)||
+           !r.Next("rotation")||!r.Identity()||
+           !r.Next("travelSeconds")||!r.Number(seconds)||seconds<=0||
+           !r.Next("dwellSeconds")||!r.Float(stop.dwell)||
+           !r.Next("permitsBoarding")||!r.Bool(stop.boarding)||!r.Take('}'))
+            return fail("Invalid waypoint or non-identity rotation.");
+        d.stops.push_back(stop);travel.push_back(seconds);
+        if(r.Take(']'))break;
+        if(!r.Take(','))return fail("Expected waypoint separator.");
+    }
+    if(!r.Take('}')||!r.End())return fail("Unexpected trailing content.");
+    if(!Validate(d,error))return false;
+    for(size_t i=0;i<travel.size();++i){
+        const double expected=Travel(d,i);
+        if(std::abs(travel[i]-expected)>1.e-6+std::abs(expected)*1.e-7)
+            return fail("Travel duration disagrees with route speed and distance.");
+    }
+    output=std::move(d);return true;
 }
 }
