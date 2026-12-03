@@ -1,5 +1,6 @@
 // GPL-3.0. Portable authoring validation and timeline tests.
 #include "../ui/TransportRouteDraft.h"
+#include "../ui/TransportRouteHeading.h"
 #include "../native/EditorRouteContact.h"
 #include <iostream>
 #include <limits>
@@ -55,6 +56,16 @@ int main(){
   check(IntersectsSweptDeck(V{250,0,100},40,35,from,to,half,1),"side contact not guarded");
   check(!IntersectsSweptDeck(V{400,0,100},40,35,from,to,half,1),"false distant contact");
   check(!IntersectsSweptDeck(V{250,0,400},40,35,from,to,half,1),"false elevated contact");
+  Draft turns=d;
+  turns.stops={{{100,100,100},2,true},{{400,100,100},1,true},{{400,400,100},1,true}};
+  check(near(RouteYaw(turns,0,true,false),0),"east heading");
+  check(near(RouteYaw(turns,1,true,false),-90),"map Y to render heading");
+  check(near(RouteYaw(turns,1,false,true),0),"retain incoming heading during dwell");
+  check(near(PreviewYaw(turns,3),0)&&near(PreviewYaw(turns,6.5),-90),"preview heading");
+  turns.loop=false;turns.stops.push_back({{400,400,200},1,true});
+  check(near(RouteYaw(turns,2,true,false),-90),"vertical leg preserves prior heading");
+  check(near(RouteYaw(turns,3,false,true),-90),"terminal hold preserves heading");
+  check(near(PreviewYaw(turns,100),-90),"finished route heading");
   d.loop=false;check(near(Duration(d),6)&&near(Sample(d,40)[0],400),"terminal hold");
   d.stops[1].xyz=d.stops[0].xyz;check(!Validate(d,error),"duplicate accepted");
   d.stops[1].xyz={400,100,100};d.stops[0].dwell=0;check(!Validate(d,error),"boarding without stop");
