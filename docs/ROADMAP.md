@@ -77,8 +77,9 @@ not a new independent runtime. Native acceptance remains open.
 
 | Milestone | Scope | Gate |
 |---|---|---|
-| W14A | Transport route authoring, JSON round-trip, physical test deck | Portable test PASS; Windows DLL/GUI/elevator regression OPEN |
-| W14B | Shared canonical JSON loader, multiple routes, Catmull-Rom/arc-length, acceleration, rotations | Same config and shared route output in editor and server |
+| W14A | Transport route authoring, JSON round-trip, physical test deck | User: native draft/ride/elevator PASS; real map contact FAIL, W14B addresses |
+| W14B | Visible GR2 transport, embedded animation mapping, contact pause/resume, draft v2 | Source candidate; Windows and actual zeppelin acceptance OPEN ([guide](W14B_GR2_TRANSPORT_VISUAL.md)) |
+| W14B follow-up | Shared canonical JSON loader, multiple routes, Catmull-Rom/arc-length, acceleration, rotations | Same config and shared route output in editor and server |
 | W14C | Real imported ship/zeppelin models and compound kinematic collision, boarding/exit, walking/jump | Visual and collision transforms agree, no duplicate static collision |
 | W14D | Flight taxi paths and transport events, game/packet/passenger integration | P6/P7/P8 and two-client authoritative acceptance |
 | W15 | Data-driven quest engine and visual quest/dialog/chain editor, retain existing Lua quests | Server-authoritative quest persistence, validated content and regression |
