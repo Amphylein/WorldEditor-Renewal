@@ -335,8 +335,8 @@
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
-      "old": "    bool selected=false,grid=false,random=false;",
-      "neu": "    bool selected=false,grid=false,random=false,scaleEdit=false;\n    float scaleTarget=1.f;"
+      "old": "    Selection selection;\n};\ninline Request pending;",
+      "neu": "    Selection selection;\n    bool scaleEdit=false;\n    float scaleTarget=1.f;\n};\ninline Request pending;"
     },
     {
       "path": "metin2_client/Srcs/Client/WorldEditor/ModernUI/ObjectTransforms.h",
