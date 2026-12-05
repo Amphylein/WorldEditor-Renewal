@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 #include <locale>
+#include <utility>
 
 namespace AmphyEditor::SaveSafety {
 enum class Phase { None, Terrain, Areas, Monster };
@@ -128,7 +129,8 @@ inline bool Inspect(std::string_view bytes, bool ambience, unsigned maxPortals,
             for(std::size_t i=6;i<tokens.size();++i) {
                 if(tokens[i].starts_with("scale32=")) {
                     // The pinned native reader validates bits/range/type.
-                    if(!candidate.scaled||i+1!=tokens.size()||tokens[i].size()!=16)
+                    if(!candidate.scaled||i+1!=tokens.size()||tokens[i].size()!=16||
+                       tokens[i].find_first_not_of("0123456789abcdef",8)!=std::string::npos)
                         return fail("invalid scale32 placement");
                 } else {
                     std::uint32_t portal=0;
