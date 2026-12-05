@@ -58,6 +58,7 @@ void CMapOutdoorAccessor::SetSplatValue (float fValue)
 // pinned GameLib/MapOutdoorUpdate.cpp; INT/ENG must check the actual overlay.
 bool CMapOutdoorAccessor::Update(float x, float y, float z)
 {
+    m_updateRefused=true; // clear only after a successful shared update
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
         std::abs(x)>1e8f || std::abs(y)>1e8f || m_sTerrainCountX<=0 || m_sTerrainCountY<=0)
         return false;
@@ -76,8 +77,11 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
     if (!m_PendingMapCells.empty()) {
         TraceError("Editor update refused: unexpected shared client load queue.");return false;
     }
-    if (!transition)
-        return CMapOutdoor::Update(x,y,z);
+    if (!transition) {
+        const bool ok=CMapOutdoor::Update(x,y,z);
+        m_updateRefused=!ok;
+        return ok;
+    }
 
     if (m_saveFailure) return false; // explicit Save Map retries; no frame-by-frame writes
     if (GetTickCount64()<m_retryLoadAfter) return false;
@@ -132,7 +136,9 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
         LogBoxf("[ERROR] Sector load aborted: %s. Previous slots retained.",e.what());return false;
     }
     m_retryLoadAfter=0;
-    return CMapOutdoor::Update(x,y,z);
+    const bool ok=CMapOutdoor::Update(x,y,z);
+    m_updateRefused=!ok;
+    return ok;
 }
 
 void CMapOutdoorAccessor::OnPreAssignTerrainPtr()
@@ -1234,6 +1240,7 @@ bool CMapOutdoorAccessor::Destroy()
 {
 	__DestroyProgressDialog();
 	m_saveFailure=false;
+    m_updateRefused=true;
 	m_failedAreaLoads.clear();
 	m_failedTerrainLoads.clear();
 	m_retryLoadAfter=0;
