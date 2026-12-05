@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "MapManagerAccessor.h"
 #include "SafeFileOutput.h"
+#include "EditorSaveSafety.h"
 #include "LegacyAttrCodec.h"
 #include <filesystem>
 #include <atomic>
@@ -1042,12 +1043,20 @@ bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
     if (!m_pMapAccessor || !IsMapReady()) {
         LogBox("[ERROR] Save refused: no valid loaded map.");return false;
     }
+    // The old SaveAs path only redirects metadata, not sector writes.
+    // Reject it without touching either directory or clearing a prior latch.
+    if(c_szMapName && !AmphyEditor::SaveSafety::SameSaveDestination(
+        std::filesystem::path(m_pMapAccessor->GetName()),std::filesystem::path(c_szMapName))) {
+        LogBox("[ERROR] Save As to a different directory is not supported safely. Save the current map or use a verified offline copy.");
+        return false;
+    }
     // Any failure retains the transition latch and invalidates prepared physics.
     m_pMapAccessor->MarkSaveFailure();
     struct SaveFailureGuard {
         CMapManagerAccessor& manager; CMapOutdoorAccessor& map;
         ~SaveFailureGuard() { if(map.HasSaveFailure()) manager.InvalidatePhysicsSnapshot(); }
     } failureGuard{*this,*m_pMapAccessor};
+    try {
 	std::string strMapFolder;
 
 	if (NULL == c_szMapName)
@@ -1114,6 +1123,10 @@ bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
     m_pMapAccessor->MarkSaveSucceeded();
 	LogBoxf ("[SUCCESS] SaveMap: Save complete. Dir: [%s]", strMapFolder.c_str());
 	return true;
+    } catch (const std::exception& e) {
+        LogBoxf("[ERROR] SaveMap: %s. Edits retained; retry after resolving the error.",e.what());
+        return false;
+    }
 }
 
 bool CMapManagerAccessor::SaveMapProperty (const std::string & c_rstrFolder)
@@ -1700,7 +1713,10 @@ bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
     std::string modeValue;
     mode >> modeValue;
     m_pMapAccessor->SetAbsoluteObjectZ(modeValue=="absolute-z-v1");
-	m_pMapAccessor->LoadProperty();
+    if (!m_pMapAccessor->LoadProperty()) {
+        LogBoxf("[ERROR] LoadMap: Invalid or unreadable MapProperty.txt. Dir: [%s].",c_rstrMapName.c_str());
+        return false;
+    }
 	__RefreshMapID (c_rstrMapName.c_str());
 
 	if (CMapBase::MAPTYPE_INDOOR == m_pMapAccessor->GetType())
