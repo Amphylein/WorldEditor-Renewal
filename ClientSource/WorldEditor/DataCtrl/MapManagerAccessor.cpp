@@ -191,6 +191,7 @@ CMapBase* CMapManagerAccessor::AllocMap()
 
 void CMapManagerAccessor::UpdateEditing()
 {
+    if (!m_pMapAccessor || !m_pMapAccessor->CanEditResidentSlots()) return;
 	/////////////////////////////////////////////
 	// Move To SceneMap because it's code for editing
 	if (m_bEditingInProgress)
@@ -477,6 +478,7 @@ bool CMapManagerAccessor::IsAbsoluteObjectZ() const
 
 bool CMapManagerAccessor::InsertObjectAt(float fx,float fy,float fz,float fYaw,float fPitch,float fRoll,DWORD dwScale,DWORD dwCRC,bool absoluteZ)
 {
+    if (!m_pMapAccessor || !m_pMapAccessor->CanEditResidentSlots()) return false;
     if (!std::isfinite(fx)||!std::isfinite(fy)||!std::isfinite(fz)
         ||!std::isfinite(fYaw)||!std::isfinite(fPitch)||!std::isfinite(fRoll)
         || absoluteZ!=IsAbsoluteObjectZ())
