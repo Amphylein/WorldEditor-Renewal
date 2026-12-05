@@ -70,8 +70,14 @@ void CSceneMap::OnUpdate()
 	m_CursorRenderer.SetCenterPosition (pv3Position);
 	m_CursorRenderer.SetCursorPosition (m_vecMouseMapIntersectPosition);
 
+    if (!m_pMapManagerAccessor->UpdateMap(pv3Position.x,pv3Position.y,pv3Position.z)) {
+        if (m_physicsBridge.Ready() || m_playActive || m_playBuildProcess) {
+            m_pMapManagerAccessor->InvalidatePhysicsSnapshot();
+            StopPlaytest(false);m_physicsBridge.Reset();
+        }
+        return; // no brush mutation or selection refresh against wrong slots
+    }
 	if(!m_playActive)m_pMapManagerAccessor->UpdateEditing();
-	m_pMapManagerAccessor->UpdateMap (pv3Position.x, pv3Position.y, pv3Position.z);
 	m_pMapManagerAccessor->UpdateAroundAmbience (pv3Position.x, -pv3Position.y, pv3Position.z);
 
 	const TOutdoorMapCoordinate & c_rCurCoordinate = m_pMapAccessor->GetCurCoordinate();
@@ -127,6 +133,12 @@ void CSceneMap::OnRender (BOOL bClear)
 {
 	if (!m_playActive && m_bTerrainShadowMapUpdateNeeded)
 	{
+        if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots() ||
+            m_pMapAccessor->HasUnresolvedLoadFailure()) {
+            m_bTerrainShadowMapUpdateNeeded=false;
+            LogBox("[ERROR] Shadow/minimap generation refused: map save/load state is unresolved.");
+            return;
+        }
 
 		//CCameraManager::Instance().GetCurrentCamera()->SetEye(D3DXVECTOR3(2 * CTerrainImpl::TERRAIN_XSIZE, -CTerrainImpl::TERRAIN_YSIZE * 2, 100000));
 		//CCameraManager::Instance().GetCurrentCamera()->SetTarget(D3DXVECTOR3(2 * CTerrainImpl::TERRAIN_XSIZE, -CTerrainImpl::TERRAIN_YSIZE * 2, 20000));
@@ -154,8 +166,19 @@ void CSceneMap::OnRender (BOOL bClear)
 				CMainFrame * pFrame = (CMainFrame*)AfxGetMainWnd();
 				CWorldEditorView * pView = (CWorldEditorView*)pFrame->GetActiveView();
 				D3DXVECTOR3 v3Target = CCameraManager::Instance().GetCurrentCamera()->GetTarget();
+                if (!m_pMapManagerAccessor->UpdateMap((float)(x * CTerrainImpl::TERRAIN_XSIZE),
+                    -(float)(y * CTerrainImpl::TERRAIN_YSIZE),0.0f)) {
+                    m_bTerrainShadowMapUpdateNeeded=false;
+                    LogBoxf("[ERROR] Shadow/minimap generation stopped: sector (%d,%d) unavailable.",x,y);
+                    return;
+                }
+                const auto& actual=m_pMapAccessor->GetCurCoordinate();
+                if (actual.m_sTerrainCoordX!=x || actual.m_sTerrainCoordY!=y) {
+                    m_bTerrainShadowMapUpdateNeeded=false;
+                    LogBox("[ERROR] Shadow/minimap generation stopped: wrong active sector.");
+                    return;
+                }
 				m_pMapManagerAccessor->SetTerrainModified();
-				m_pMapManagerAccessor->UpdateMap ((float) (x * CTerrainImpl::TERRAIN_XSIZE), - (float) (y * CTerrainImpl::TERRAIN_YSIZE), 0.0f);
 				pView->UpdateTargetPosition ((float) (x * CTerrainImpl::TERRAIN_XSIZE) - v3Target.x, - (float) (y * CTerrainImpl::TERRAIN_YSIZE) - v3Target.y);
 
 				m_pMapManagerAccessor->UpdateTerrainShadowMap();
@@ -967,6 +990,9 @@ void CSceneMap::StartPlaytest()
 {
     namespace fs=std::filesystem;
     if(m_playActive||m_playBuildProcess||!m_pMapManagerAccessor||!m_pMapManagerAccessor->IsMapReady())return;
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) {
+        LogBox("[ERROR] Resolve failed sector loads before playtest.");return;
+    }
     if(!m_pMapManagerAccessor->IsAbsoluteObjectZ()){
         LogBox("[ERROR] Create or open an explicit Jolt (absolute-z-v1) map. Legacy maps are not converted implicitly.");
         return;
@@ -1040,6 +1066,7 @@ void CSceneMap::PollPlaytestBuild()
 
 void CSceneMap::StartPreparedPlaytest()
 {
+    if(!m_pMapAccessor||m_pMapAccessor->HasSaveFailure()||m_pMapAccessor->HasUnresolvedLoadFailure()) return;
     if(!ms_Camera)return;
     const auto target=ms_Camera->GetTarget();
     // The usual camera target may be far below a freshly created flat terrain.
@@ -1067,6 +1094,7 @@ void CSceneMap::StartPlaytestAt(float x,float y,float floorZ)
 void CSceneMap::StartPlaytestRay(const float* origin,const float* delta)
 {
     if (m_playActive || !m_pMapManagerAccessor || !m_pMapManagerAccessor->IsMapReady() ||
+        !m_pMapAccessor || m_pMapAccessor->HasSaveFailure() || m_pMapAccessor->HasUnresolvedLoadFailure() ||
         !m_pMapManagerAccessor->IsAbsoluteObjectZ() || !m_physicsBridge.PlayAvailable() ||
         m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
     { LogBox("[ERROR] Playtest requires a current Jolt scene and W8 bridge DLL."); return; }
@@ -1297,6 +1325,7 @@ void CSceneMap::RenderPlaytest()
 
 void CSceneMap::CompileCurrentMap()
 {
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) { LogBox("[ERROR] Resolve failed sector loads before compile.");return; }
     if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
     { AfxMessageBox(_T("Enable the explicit 3D map mode first."));return; }
     CFileDialog bindings(TRUE,_T("json"),_T("collision-bindings.json"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
@@ -1323,6 +1352,7 @@ void CSceneMap::CompileCurrentMap()
 
 void CSceneMap::LoadPhysicsSnapshot()
 {
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) { LogBox("[ERROR] Resolve failed sector loads before physics activation.");return; }
     if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
     {
         AfxMessageBox(_T("Enable the explicit absolute-z-v1 map mode and reload first."));
@@ -1883,7 +1913,7 @@ void CSceneMap::OnKeyDown (int iChar)
 		case VK_S:
 			if (GetAsyncKeyState (VK_LCONTROL))
 			{
-				m_pMapManagerAccessor->SaveMap();
+				if(!m_pMapManagerAccessor->SaveMap()) LogBox("[ERROR] Save failed; sector change blocked until successful retry.");
 			}
 			break;
 
@@ -1912,6 +1942,7 @@ void CSceneMap::OnKeyDown (int iChar)
 			break;
 
 		case VK_DELETE:
+            if (!m_pMapAccessor->CanEditResidentSlots()) break;
 			if (EDITING_MODE_OBJECT == m_iEditingMode)
 			{
 				m_pMapManagerAccessor->BackupObject();
@@ -1966,7 +1997,7 @@ void CSceneMap::OnKeyUp (int iChar)
 
 void CSceneMap::OnMouseMove (LONG x, LONG y)
 {
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2022,7 +2053,7 @@ void CSceneMap::OnMouseMove (LONG x, LONG y)
 void CSceneMap::OnLButtonDown (UINT nFlags, CPoint point)
 {
 	m_bCursorYawPitchChange = false;
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2075,7 +2106,7 @@ void CSceneMap::OnLButtonUp()
 
 void CSceneMap::OnRButtonDown()
 {
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2182,6 +2213,12 @@ void CSceneMap::OnRButtonUp()
 	}
 	if (EDITING_MODE_OBJECT == m_iEditingMode)
 	{
+        if (!m_pMapAccessor->CanEditResidentSlots()) {
+            // End the previous drag without using a pick from the refused sector.
+            if(m_bObjectIsMoved) m_pMapManagerAccessor->BackupObjectCurrent();
+            m_bObjectIsMoved=FALSE;
+            return;
+        }
 		int iPickedObjectIndex = m_pMapManagerAccessor->GetPickedPickedObjectIndex();
 
 		if (iPickedObjectIndex != m_iInsertedObjectIndex)

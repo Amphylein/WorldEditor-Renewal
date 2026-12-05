@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "MapManagerAccessor.h"
 #include "SafeFileOutput.h"
+#include "EditorSaveSafety.h"
 #include "LegacyAttrCodec.h"
 #include <filesystem>
 #include <atomic>
@@ -190,6 +191,7 @@ CMapBase* CMapManagerAccessor::AllocMap()
 
 void CMapManagerAccessor::UpdateEditing()
 {
+    if (!m_pMapAccessor || !m_pMapAccessor->CanEditResidentSlots()) return;
 	/////////////////////////////////////////////
 	// Move To SceneMap because it's code for editing
 	if (m_bEditingInProgress)
@@ -476,6 +478,7 @@ bool CMapManagerAccessor::IsAbsoluteObjectZ() const
 
 bool CMapManagerAccessor::InsertObjectAt(float fx,float fy,float fz,float fYaw,float fPitch,float fRoll,DWORD dwScale,DWORD dwCRC,bool absoluteZ)
 {
+    if (!m_pMapAccessor || !m_pMapAccessor->CanEditResidentSlots()) return false;
     if (!std::isfinite(fx)||!std::isfinite(fy)||!std::isfinite(fz)
         ||!std::isfinite(fYaw)||!std::isfinite(fPitch)||!std::isfinite(fRoll)
         || absoluteZ!=IsAbsoluteObjectZ())
@@ -1039,6 +1042,23 @@ bool CMapManagerAccessor::NewMap (const char* c_szMapName)
 
 bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
 {
+    if (!m_pMapAccessor || !IsMapReady()) {
+        LogBox("[ERROR] Save refused: no valid loaded map.");return false;
+    }
+    // The old SaveAs path only redirects metadata, not sector writes.
+    // Reject it without touching either directory or clearing a prior latch.
+    if(c_szMapName && !AmphyEditor::SaveSafety::SameSaveDestination(
+        std::filesystem::path(m_pMapAccessor->GetName()),std::filesystem::path(c_szMapName))) {
+        LogBox("[ERROR] Save As to a different directory is not supported safely. Save the current map or use a verified offline copy.");
+        return false;
+    }
+    // Any failure retains the transition latch and invalidates prepared physics.
+    m_pMapAccessor->MarkSaveFailure();
+    struct SaveFailureGuard {
+        CMapManagerAccessor& manager; CMapOutdoorAccessor& map;
+        ~SaveFailureGuard() { if(map.HasSaveFailure()) manager.InvalidatePhysicsSnapshot(); }
+    } failureGuard{*this,*m_pMapAccessor};
+    try {
 	std::string strMapFolder;
 
 	if (NULL == c_szMapName)
@@ -1102,8 +1122,13 @@ bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
 		return false;
 	}
 
+    m_pMapAccessor->MarkSaveSucceeded();
 	LogBoxf ("[SUCCESS] SaveMap: Save complete. Dir: [%s]", strMapFolder.c_str());
 	return true;
+    } catch (const std::exception& e) {
+        LogBoxf("[ERROR] SaveMap: %s. Edits retained; retry after resolving the error.",e.what());
+        return false;
+    }
 }
 
 bool CMapManagerAccessor::SaveMapProperty (const std::string & c_rstrFolder)
@@ -1676,21 +1701,40 @@ void CMapManagerAccessor::ReloadTerrainShadowTexture()
 
 bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 {
+    // Some legacy reload callers pass GetName() by reference. Clear() mutates
+    // that string; own the destination before any save or destructive step.
+    const std::string requestedMapName=c_rstrMapName;
+    std::error_code ec;
+    const auto target=std::filesystem::path(requestedMapName);
+    if(requestedMapName.empty() ||
+       !std::filesystem::is_regular_file(target/"MapProperty.txt",ec)||ec||
+       !std::filesystem::is_regular_file(target/"Setting.txt",ec)||ec) {
+        LogBoxf("[ERROR] Map switch refused: expected map metadata missing or unreadable [%s].",requestedMapName.c_str());
+        return false;
+    }
+    // Never clear or rename the old editable map after a failed save.
+    if (IsMapReady() && !SaveMap()) {
+        LogBox("[ERROR] Map switch refused: save failed; current map retained.");
+        return false;
+    }
     ++m_collisionOverlayGeneration;
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();
-	m_pMapAccessor->SetName (c_rstrMapName);
+	m_pMapAccessor->SetName (requestedMapName);
     // Explicit editor-only marker; legacy maps keep existing terrain anchors.
-    std::ifstream mode(std::filesystem::path(c_rstrMapName) / "amphy-editor-mode.txt");
+    std::ifstream mode(std::filesystem::path(requestedMapName) / "amphy-editor-mode.txt");
     std::string modeValue;
     mode >> modeValue;
     m_pMapAccessor->SetAbsoluteObjectZ(modeValue=="absolute-z-v1");
-	m_pMapAccessor->LoadProperty();
-	__RefreshMapID (c_rstrMapName.c_str());
+    if (!m_pMapAccessor->LoadProperty()) {
+        LogBoxf("[ERROR] LoadMap: Invalid or unreadable MapProperty.txt. Dir: [%s].",requestedMapName.c_str());
+        return false;
+    }
+	__RefreshMapID (requestedMapName.c_str());
 
 	if (CMapBase::MAPTYPE_INDOOR == m_pMapAccessor->GetType())
 	{
-		LogBoxf ("[ERROR] LoadMap: Failed to load Indoor Map. Dir: [%s].", c_rstrMapName.c_str());
+		LogBoxf ("[ERROR] LoadMap: Failed to load Indoor Map. Dir: [%s].", requestedMapName.c_str());
 		return false;
 	}
 	else if (CMapBase::MAPTYPE_OUTDOOR == m_pMapAccessor->GetType())
