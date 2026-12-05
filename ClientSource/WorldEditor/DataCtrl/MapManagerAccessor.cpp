@@ -1039,7 +1039,9 @@ bool CMapManagerAccessor::NewMap (const char* c_szMapName)
 
 bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
 {
-    if (!m_pMapAccessor) return false;
+    if (!m_pMapAccessor || !IsMapReady()) {
+        LogBox("[ERROR] Save refused: no valid loaded map.");return false;
+    }
     // Any failure retains the transition latch and invalidates prepared physics.
     m_pMapAccessor->MarkSaveFailure();
     struct SaveFailureGuard {
