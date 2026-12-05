@@ -1039,6 +1039,15 @@ bool CMapManagerAccessor::NewMap (const char* c_szMapName)
 
 bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
 {
+    if (!m_pMapAccessor || !IsMapReady()) {
+        LogBox("[ERROR] Save refused: no valid loaded map.");return false;
+    }
+    // Any failure retains the transition latch and invalidates prepared physics.
+    m_pMapAccessor->MarkSaveFailure();
+    struct SaveFailureGuard {
+        CMapManagerAccessor& manager; CMapOutdoorAccessor& map;
+        ~SaveFailureGuard() { if(map.HasSaveFailure()) manager.InvalidatePhysicsSnapshot(); }
+    } failureGuard{*this,*m_pMapAccessor};
 	std::string strMapFolder;
 
 	if (NULL == c_szMapName)
@@ -1102,6 +1111,7 @@ bool CMapManagerAccessor::SaveMap (const char* c_szMapName)
 		return false;
 	}
 
+    m_pMapAccessor->MarkSaveSucceeded();
 	LogBoxf ("[SUCCESS] SaveMap: Save complete. Dir: [%s]", strMapFolder.c_str());
 	return true;
 }
@@ -1676,6 +1686,11 @@ void CMapManagerAccessor::ReloadTerrainShadowTexture()
 
 bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 {
+    // Never clear or rename the old editable map after a failed save.
+    if (IsMapReady() && !SaveMap()) {
+        LogBox("[ERROR] Map switch refused: save failed; current map retained.");
+        return false;
+    }
     ++m_collisionOverlayGeneration;
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();

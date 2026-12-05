@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../../GameLib/MapOutdoor.h"
+#include <set>
+#include <utility>
 
 class CTerrainAccessor;
 class CMapArrangeHeightProgress;
@@ -8,9 +10,18 @@ class CMapArrangeHeightProgress;
 class CMapOutdoorAccessor : public CMapOutdoor
 {
     bool m_absoluteObjectZ = false;
+    bool m_saveFailure = false;
+    std::set<std::pair<WORD,WORD>> m_failedAreaLoads;
+    std::set<std::pair<WORD,WORD>> m_failedTerrainLoads;
+    ULONGLONG m_retryLoadAfter = 0;
 public:
     void SetAbsoluteObjectZ(bool value) { m_absoluteObjectZ=value; }
     bool IsAbsoluteObjectZ() const { return m_absoluteObjectZ; }
+    bool HasSaveFailure() const { return m_saveFailure; }
+    bool HasUnresolvedLoadFailure() const { return !m_failedAreaLoads.empty() || !m_failedTerrainLoads.empty(); }
+    void MarkSaveFailure() { m_saveFailure = true; }
+    void MarkSaveSucceeded() { m_saveFailure = false; }
+    bool Update(float x, float y, float z) override;
 	public:
 		///////////////////////////////////////////////////////////////////////////////////////////
 		// Undo
