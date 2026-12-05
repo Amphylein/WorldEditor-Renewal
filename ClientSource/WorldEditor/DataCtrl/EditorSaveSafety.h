@@ -112,14 +112,14 @@ inline bool Inspect(std::string_view bytes, bool ambience, unsigned maxPortals,
                 tokens.push_back(std::move(token));
             }
         }
-        if(!ended||tokens.size()<(ambience||candidate.scaled?6u:4u))
+        if(!ended||tokens.size()<(ambience?5u:candidate.scaled?6u:4u))
             return fail("truncated object record");
         std::uint32_t crc=0;
         if(!Number(tokens[0])||!Number(tokens[1])||!Number(tokens[2])||!Unsigned(tokens[3],crc))
             return fail("invalid position or CRC");
         if(ambience) {
             std::uint32_t range=0;
-            if(tokens.size()!=6||!Unsigned(tokens[4],range)||!Number(tokens[5]))
+            if(tokens.size()>6||!Unsigned(tokens[4],range)||(tokens.size()==6&&!Number(tokens[5])))
                 return fail("invalid ambience fields");
         } else {
             if(tokens.size()>4&&!Rotation(tokens[4])) return fail("invalid rotation");
