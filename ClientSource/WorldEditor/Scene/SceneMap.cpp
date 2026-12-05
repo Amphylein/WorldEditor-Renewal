@@ -1049,6 +1049,7 @@ void CSceneMap::PollPlaytestBuild()
 
 void CSceneMap::StartPreparedPlaytest()
 {
+    if(!m_pMapAccessor||m_pMapAccessor->HasSaveFailure()||m_pMapAccessor->HasUnresolvedLoadFailure()) return;
     if(!ms_Camera)return;
     const auto target=ms_Camera->GetTarget();
     // The usual camera target may be far below a freshly created flat terrain.
