@@ -103,8 +103,8 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
     const WORD cellY=(iy % CTerrainImpl::TERRAIN_YSIZE)/CTerrainImpl::CELLSCALE;
     for(int ty=std::max<int>(0,sy-LOAD_SIZE_WIDTH);ty<=std::min<int>(m_sTerrainCountY-1,sy+LOAD_SIZE_WIDTH);++ty)
         for(int tx=std::max<int>(0,sx-LOAD_SIZE_WIDTH);tx<=std::min<int>(m_sTerrainCountX-1,sx+LOAD_SIZE_WIDTH);++tx) {
-            if (!LoadArea(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY) ||
-                !LoadTerrain(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY)) {
+            if (!LoadTerrain(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY) ||
+                !LoadArea(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY)) {
                 rollback();
                 m_retryLoadAfter=GetTickCount64()+1000;
                 LogBoxf("[ERROR] Sector change refused: cannot load (%d,%d). Previous slots retained.",tx,ty);
@@ -1215,6 +1215,7 @@ bool CMapOutdoorAccessor::Destroy()
 	__DestroyProgressDialog();
 	m_saveFailure=false;
 	m_failedAreaLoads.clear();
+	m_failedTerrainLoads.clear();
 	m_retryLoadAfter=0;
 	// Join any loader work before deleting map-owned objects.
 	m_MapTerrainLoader.CancelAndWait();
@@ -1485,25 +1486,32 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
 
 	// 	InitializeFog();	// FIXME: 임시 위치, 알파 포그를 위한 파일을 로드 한다.
 
-	unsigned long ulID = (unsigned long) (wX) * 1000L + (unsigned long) (wY);
-	char filename[256];
-	sprintf (filename, "%s\\%06u\\AreaProperty.txt", m_strName.c_str(), ulID);
+    const auto key=std::make_pair(wX,wY);
+    char sector[16]{};
+    snprintf(sector,sizeof(sector),"%06u",unsigned(wX)*1000u+unsigned(wY));
+    const auto directory=std::filesystem::path(m_strName)/sector;
+    const auto filename=(directory/"AreaProperty.txt").string();
+    auto fail=[&](const std::string& path) {
+        m_failedTerrainLoads.insert(key);
+        LogBoxf("[ERROR] Terrain load refused [%s] (%u,%u).",path.c_str(),unsigned(wX),unsigned(wY));
+        return false;
+    };
 
 	CTokenVectorMap stTokenVectorMap;
 
-	if (!LoadMultipleTextData (filename, stTokenVectorMap))
+	if (!LoadMultipleTextData (filename.c_str(), stTokenVectorMap))
 	{
-		return false;
+		return fail(filename);
 	}
 
-	if (!stTokenVectorMap.contains("scripttype"))
+	if (!stTokenVectorMap.contains("scripttype") || stTokenVectorMap["scripttype"].size()!=1)
 	{
-		return false;
+		return fail(filename);
 	}
 
-	if (!stTokenVectorMap.contains("areaname"))
+	if (!stTokenVectorMap.contains("areaname") || stTokenVectorMap["areaname"].size()!=1)
 	{
-		return false;
+		return fail(filename);
 	}
 
 	const std::string & c_rstrType = stTokenVectorMap["scripttype"][0];
@@ -1511,40 +1519,27 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
 
 	if (c_rstrType != "AreaProperty")
 	{
-		return false;
+		return fail(filename);
 	}
 
-	CTerrainAccessor * pTerrainAccessor = new CTerrainAccessor();
-	pTerrainAccessor->SetMapOutDoor (this);
+    auto candidate=std::make_unique<CTerrainAccessor>();
+    auto* pTerrainAccessor=candidate.get();
+    pTerrainAccessor->SetMapOutDoor(this);
+    pTerrainAccessor->Clear();
+    pTerrainAccessor->SetCoordinate(wX,wY);
+    pTerrainAccessor->CopySettingFromGlobalSetting();
 
-	char szTileMapName[64];
-	char szRAWTileMapName[64];
-	char szWaterMapName[64];
-	char szAttrMapName[64];
-	char szShadowTexName[64];
-	char szShadowMapName[64];
-	char szRawHeightFilename[64];
-
-	_snprintf (szRawHeightFilename, 64, "%s\\%06u\\height.raw", m_strName.c_str(), ulID);
-	_snprintf (szRAWTileMapName,	64, "%s\\%06u\\tile.raw", m_strName.c_str(), ulID);
-	_snprintf (szTileMapName,	64, "%s\\%06u\\color.cmp", m_strName.c_str(), ulID);
-	_snprintf (szAttrMapName,	64, "%s\\%06u\\attr.atr", m_strName.c_str(), ulID);
-	_snprintf (szWaterMapName,	64, "%s\\%06u\\water.wtr", m_strName.c_str(), ulID);
-	_snprintf (szShadowTexName,	64, "%s\\%06u\\shadowmap.dds", m_strName.c_str(), ulID);
-	_snprintf (szShadowMapName,	64, "%s\\%06u\\shadowmap.raw", m_strName.c_str(), ulID);
-
-	pTerrainAccessor->Clear();
-
-	pTerrainAccessor->SetCoordinate (wX, wY);
-
-	pTerrainAccessor->CopySettingFromGlobalSetting();
-
-	pTerrainAccessor->LoadWaterMap (szWaterMapName);
-	pTerrainAccessor->LoadHeightMap (szRawHeightFilename);
-	pTerrainAccessor->LoadAttrMap (szAttrMapName);
-	pTerrainAccessor->RAW_LoadTileMap (szRAWTileMapName);
-	pTerrainAccessor->LoadShadowTexture (szShadowTexName);
-	pTerrainAccessor->LoadShadowMap (szShadowMapName);
+    const auto water=(directory/"water.wtr").string();
+    const auto height=(directory/"height.raw").string();
+    const auto attr=(directory/"attr.atr").string();
+    const auto tile=(directory/"tile.raw").string();
+    if (!pTerrainAccessor->LoadWaterMap(water.c_str())) return fail(water);
+    if (!pTerrainAccessor->LoadHeightMap(height.c_str())) return fail(height);
+    if (!pTerrainAccessor->LoadAttrMap(attr.c_str())) return fail(attr);
+    if (!pTerrainAccessor->RAW_LoadTileMap(tile.c_str())) return fail(tile);
+    // Shadow textures are optional visual resources, never terrain admission.
+    pTerrainAccessor->LoadShadowTexture((directory/"shadowmap.dds").string().c_str());
+    pTerrainAccessor->LoadShadowMap((directory/"shadowmap.raw").string().c_str());
 	pTerrainAccessor->SetName (c_rstrAreaName.c_str());
 	pTerrainAccessor->CalculateTerrainPatch();
 
@@ -1553,7 +1548,9 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
 
 	pTerrainAccessor->SetReady();
 
-	m_TerrainVector.push_back (pTerrainAccessor);
+	m_TerrainVector.push_back(pTerrainAccessor);
+    candidate.release();
+    m_failedTerrainLoads.erase(key);
 
 	return true;
 }
