@@ -1684,6 +1684,11 @@ void CMapManagerAccessor::ReloadTerrainShadowTexture()
 
 bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 {
+    // Never clear or rename the old editable map after a failed save.
+    if (IsMapReady() && !SaveMap()) {
+        LogBox("[ERROR] Map switch refused: save failed; current map retained.");
+        return false;
+    }
     ++m_collisionOverlayGeneration;
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();
