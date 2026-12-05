@@ -654,32 +654,21 @@ bool CAreaAccessor::GetObjectPointer (DWORD dwIndex, TObjectData** ppObjectData)
 
 bool CAreaAccessor::Save (const std::string & c_rstrMapName)
 {
-	DWORD dwID = (DWORD) (m_wX) * 1000L + (DWORD) (m_wY);
-
-	char szFileName[256];
-	sprintf (szFileName, "%s\\%06u\\AreaData.txt", c_rstrMapName.c_str(), dwID);
-
-	char szAmbiencePathName[256 + 1];
-	char szAmbienceFileName[256 + 1];
-
-	if (!__SaveObjects (szFileName))
-	{
-		return false;
-	}
-
-	_snprintf (szAmbiencePathName, 256, "%s\\%06u\\", c_rstrMapName.c_str(), dwID);
-	_snprintf (szAmbienceFileName, 256, "%s\\%06u\\AreaAmbienceData.txt", c_rstrMapName.c_str(), dwID);
-	if (!__SaveAmbiences (szAmbiencePathName, szAmbienceFileName))
-	{
-		return false;
-	}
-
-	//	_snprintf(szAmbiencePathName, 256, "Ambience_%s\\%06u\\", c_rstrMapName.c_str(), dwID);
-	//	_snprintf(szAmbienceFileName, 256, "Ambience_%s\\%06u\\AreaAmbienceData.txt", c_rstrMapName.c_str(), dwID);
-	//	if (!__SaveAmbiences(szAmbiencePathName, szAmbienceFileName))
-	//		return false;
-
-	return true;
+    char sector[16]{};
+    snprintf(sector,sizeof(sector),"%06u",unsigned(m_wX)*1000u+unsigned(m_wY));
+    const auto directory=std::filesystem::path(c_rstrMapName)/sector;
+    const auto objects=(directory/"AreaData.txt").string();
+    const auto ambience=(directory/"AreaAmbienceData.txt").string();
+    if (!__SaveObjects(objects.c_str())) {
+        TraceError("Area save failed (write/commit): %s",objects.c_str());
+        return false;
+    }
+    const auto directoryString=directory.string()+"\\";
+    if (!__SaveAmbiences(directoryString.c_str(),ambience.c_str())) {
+        TraceError("Area save failed (write/commit): %s",ambience.c_str());
+        return false;
+    }
+    return true;
 }
 
 bool CAreaAccessor::__SaveObjects (const char* c_szFileName)
