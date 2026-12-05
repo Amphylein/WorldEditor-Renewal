@@ -133,7 +133,7 @@ void CSceneMap::OnRender (BOOL bClear)
 {
 	if (!m_playActive && m_bTerrainShadowMapUpdateNeeded)
 	{
-        if (!m_pMapManagerAccessor->IsMapReady() || m_pMapAccessor->HasSaveFailure() ||
+        if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots() ||
             m_pMapAccessor->HasUnresolvedLoadFailure()) {
             m_bTerrainShadowMapUpdateNeeded=false;
             LogBox("[ERROR] Shadow/minimap generation refused: map save/load state is unresolved.");
@@ -1942,6 +1942,7 @@ void CSceneMap::OnKeyDown (int iChar)
 			break;
 
 		case VK_DELETE:
+            if (!m_pMapAccessor->CanEditResidentSlots()) break;
 			if (EDITING_MODE_OBJECT == m_iEditingMode)
 			{
 				m_pMapManagerAccessor->BackupObject();
@@ -1996,7 +1997,7 @@ void CSceneMap::OnKeyUp (int iChar)
 
 void CSceneMap::OnMouseMove (LONG x, LONG y)
 {
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2052,7 +2053,7 @@ void CSceneMap::OnMouseMove (LONG x, LONG y)
 void CSceneMap::OnLButtonDown (UINT nFlags, CPoint point)
 {
 	m_bCursorYawPitchChange = false;
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2105,7 +2106,7 @@ void CSceneMap::OnLButtonUp()
 
 void CSceneMap::OnRButtonDown()
 {
-	if (!m_pMapManagerAccessor->IsMapReady())
+	if (!m_pMapManagerAccessor->IsMapReady() || !m_pMapAccessor->CanEditResidentSlots())
 	{
 		return;
 	}
@@ -2212,6 +2213,12 @@ void CSceneMap::OnRButtonUp()
 	}
 	if (EDITING_MODE_OBJECT == m_iEditingMode)
 	{
+        if (!m_pMapAccessor->CanEditResidentSlots()) {
+            // End the previous drag without using a pick from the refused sector.
+            if(m_bObjectIsMoved) m_pMapManagerAccessor->BackupObjectCurrent();
+            m_bObjectIsMoved=FALSE;
+            return;
+        }
 		int iPickedObjectIndex = m_pMapManagerAccessor->GetPickedPickedObjectIndex();
 
 		if (iPickedObjectIndex != m_iInsertedObjectIndex)
