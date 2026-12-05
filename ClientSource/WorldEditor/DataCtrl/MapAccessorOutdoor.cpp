@@ -7,6 +7,7 @@
 #include "EditorSaveSafety.h"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include "../../GameLib/Property.h"
 #include "NonPlayerCharacterInfo.h"
 #include "../Dialog/MapArrangeHeightProgressDialog.h"
@@ -74,16 +75,24 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
         return CMapOutdoor::Update(x,y,z);
 
     if (m_saveFailure) return false; // explicit Save Map retries; no frame-by-frame writes
+    if (!m_PendingMapCells.empty()) {
+        TraceError("Editor sector transition refused: unexpected shared client load queue.");return false;
+    }
     if (GetTickCount64()<m_retryLoadAfter) return false;
     if (m_bReady) {
-        const auto failure = AmphyEditor::SaveSafety::SaveOutgoing(
-            [&]{return SaveTerrains();}, [&]{return SaveAreas();}, [&]{return SaveMonsterAreaInfo();});
-        if (failure != AmphyEditor::SaveSafety::Phase::None) {
+        try {
+            const auto failure = AmphyEditor::SaveSafety::SaveOutgoing(
+                [&]{return SaveTerrains();}, [&]{return SaveAreas();}, [&]{return SaveMonsterAreaInfo();});
+            if (failure != AmphyEditor::SaveSafety::Phase::None) {
+                MarkSaveFailure();
+                LogBoxf("[ERROR] Sector change refused (%d,%d)->(%d,%d): %s failed. Edits retained; fix the error and Save Map to retry.",
+                    m_CurCoordinate.m_sTerrainCoordX,m_CurCoordinate.m_sTerrainCoordY,sx,sy,
+                    AmphyEditor::SaveSafety::PhaseName(failure));
+                return false;
+            }
+        } catch (const std::exception& e) {
             MarkSaveFailure();
-            LogBoxf("[ERROR] Sector change refused (%d,%d)->(%d,%d): %s failed. Edits retained; fix the error and Save Map to retry.",
-                m_CurCoordinate.m_sTerrainCoordX,m_CurCoordinate.m_sTerrainCoordY,sx,sy,
-                AmphyEditor::SaveSafety::PhaseName(failure));
-            return false;
+            LogBoxf("[ERROR] Sector save failed: %s. Edits retained.",e.what());return false;
         }
     }
 
@@ -101,8 +110,11 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
     };
     const WORD cellX=(ix % CTerrainImpl::TERRAIN_XSIZE)/CTerrainImpl::CELLSCALE;
     const WORD cellY=(iy % CTerrainImpl::TERRAIN_YSIZE)/CTerrainImpl::CELLSCALE;
+    int attemptedX=sx,attemptedY=sy;
+    try {
     for(int ty=std::max<int>(0,sy-LOAD_SIZE_WIDTH);ty<=std::min<int>(m_sTerrainCountY-1,sy+LOAD_SIZE_WIDTH);++ty)
         for(int tx=std::max<int>(0,sx-LOAD_SIZE_WIDTH);tx<=std::min<int>(m_sTerrainCountX-1,sx+LOAD_SIZE_WIDTH);++tx) {
+            attemptedX=tx;attemptedY=ty;
             if (!LoadTerrain(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY) ||
                 !LoadArea(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY)) {
                 rollback();
@@ -111,6 +123,12 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
                 return false;
             }
         }
+    } catch (const std::exception& e) {
+        rollback();
+        m_retryLoadAfter=GetTickCount64()+1000;
+        m_failedTerrainLoads.insert(std::make_pair(static_cast<WORD>(attemptedX),static_cast<WORD>(attemptedY)));
+        LogBoxf("[ERROR] Sector load aborted: %s. Previous slots retained.",e.what());return false;
+    }
     m_retryLoadAfter=0;
     return CMapOutdoor::Update(x,y,z);
 }
@@ -1481,6 +1499,7 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
 {
 	if (isTerrainLoaded (wX, wY))
 	{
+        m_failedTerrainLoads.erase(std::make_pair(wX,wY));
 		return true;
 	}
 
@@ -1533,6 +1552,11 @@ bool CMapOutdoorAccessor::LoadTerrain (WORD wX, WORD wY, WORD wCellCoordX, WORD 
     const auto height=(directory/"height.raw").string();
     const auto attr=(directory/"attr.atr").string();
     const auto tile=(directory/"tile.raw").string();
+    std::error_code sizeError;
+    if (std::filesystem::file_size(height,sizeError)!=std::size_t(CTerrainImpl::HEIGHTMAP_RAW_XSIZE)*CTerrainImpl::HEIGHTMAP_RAW_YSIZE*sizeof(WORD)||sizeError)
+        return fail(height);
+    if (std::filesystem::file_size(tile,sizeError)!=std::size_t(CTerrainImpl::TILEMAP_RAW_XSIZE)*CTerrainImpl::TILEMAP_RAW_YSIZE*sizeof(BYTE)||sizeError)
+        return fail(tile);
     if (!pTerrainAccessor->LoadWaterMap(water.c_str())) return fail(water);
     if (!pTerrainAccessor->LoadHeightMap(height.c_str())) return fail(height);
     if (!pTerrainAccessor->LoadAttrMap(attr.c_str())) return fail(attr);
