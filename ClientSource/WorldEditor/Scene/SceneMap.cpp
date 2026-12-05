@@ -70,8 +70,14 @@ void CSceneMap::OnUpdate()
 	m_CursorRenderer.SetCenterPosition (pv3Position);
 	m_CursorRenderer.SetCursorPosition (m_vecMouseMapIntersectPosition);
 
+    if (!m_pMapManagerAccessor->UpdateMap(pv3Position.x,pv3Position.y,pv3Position.z)) {
+        if (m_physicsBridge.Ready() || m_playActive || m_playBuildProcess) {
+            m_pMapManagerAccessor->InvalidatePhysicsSnapshot();
+            StopPlaytest(false);m_physicsBridge.Reset();
+        }
+        return; // no brush mutation or selection refresh against wrong slots
+    }
 	if(!m_playActive)m_pMapManagerAccessor->UpdateEditing();
-	m_pMapManagerAccessor->UpdateMap (pv3Position.x, pv3Position.y, pv3Position.z);
 	m_pMapManagerAccessor->UpdateAroundAmbience (pv3Position.x, -pv3Position.y, pv3Position.z);
 
 	const TOutdoorMapCoordinate & c_rCurCoordinate = m_pMapAccessor->GetCurCoordinate();
@@ -967,6 +973,9 @@ void CSceneMap::StartPlaytest()
 {
     namespace fs=std::filesystem;
     if(m_playActive||m_playBuildProcess||!m_pMapManagerAccessor||!m_pMapManagerAccessor->IsMapReady())return;
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) {
+        LogBox("[ERROR] Resolve failed sector loads before playtest.");return;
+    }
     if(!m_pMapManagerAccessor->IsAbsoluteObjectZ()){
         LogBox("[ERROR] Create or open an explicit Jolt (absolute-z-v1) map. Legacy maps are not converted implicitly.");
         return;
@@ -1297,6 +1306,7 @@ void CSceneMap::RenderPlaytest()
 
 void CSceneMap::CompileCurrentMap()
 {
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) { LogBox("[ERROR] Resolve failed sector loads before compile.");return; }
     if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
     { AfxMessageBox(_T("Enable the explicit 3D map mode first."));return; }
     CFileDialog bindings(TRUE,_T("json"),_T("collision-bindings.json"),OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR,
@@ -1323,6 +1333,7 @@ void CSceneMap::CompileCurrentMap()
 
 void CSceneMap::LoadPhysicsSnapshot()
 {
+    if(m_pMapAccessor->HasUnresolvedLoadFailure()) { LogBox("[ERROR] Resolve failed sector loads before physics activation.");return; }
     if (!m_pMapManagerAccessor->IsAbsoluteObjectZ())
     {
         AfxMessageBox(_T("Enable the explicit absolute-z-v1 map mode and reload first."));
@@ -1883,7 +1894,7 @@ void CSceneMap::OnKeyDown (int iChar)
 		case VK_S:
 			if (GetAsyncKeyState (VK_LCONTROL))
 			{
-				m_pMapManagerAccessor->SaveMap();
+				if(!m_pMapManagerAccessor->SaveMap()) LogBox("[ERROR] Save failed; sector change blocked until successful retry.");
 			}
 			break;
 
