@@ -133,6 +133,12 @@ void CSceneMap::OnRender (BOOL bClear)
 {
 	if (!m_playActive && m_bTerrainShadowMapUpdateNeeded)
 	{
+        if (!m_pMapManagerAccessor->IsMapReady() || m_pMapAccessor->HasSaveFailure() ||
+            m_pMapAccessor->HasUnresolvedLoadFailure()) {
+            m_bTerrainShadowMapUpdateNeeded=false;
+            LogBox("[ERROR] Shadow/minimap generation refused: map save/load state is unresolved.");
+            return;
+        }
 
 		//CCameraManager::Instance().GetCurrentCamera()->SetEye(D3DXVECTOR3(2 * CTerrainImpl::TERRAIN_XSIZE, -CTerrainImpl::TERRAIN_YSIZE * 2, 100000));
 		//CCameraManager::Instance().GetCurrentCamera()->SetTarget(D3DXVECTOR3(2 * CTerrainImpl::TERRAIN_XSIZE, -CTerrainImpl::TERRAIN_YSIZE * 2, 20000));
@@ -160,8 +166,19 @@ void CSceneMap::OnRender (BOOL bClear)
 				CMainFrame * pFrame = (CMainFrame*)AfxGetMainWnd();
 				CWorldEditorView * pView = (CWorldEditorView*)pFrame->GetActiveView();
 				D3DXVECTOR3 v3Target = CCameraManager::Instance().GetCurrentCamera()->GetTarget();
+                if (!m_pMapManagerAccessor->UpdateMap((float)(x * CTerrainImpl::TERRAIN_XSIZE),
+                    -(float)(y * CTerrainImpl::TERRAIN_YSIZE),0.0f)) {
+                    m_bTerrainShadowMapUpdateNeeded=false;
+                    LogBoxf("[ERROR] Shadow/minimap generation stopped: sector (%d,%d) unavailable.",x,y);
+                    return;
+                }
+                const auto& actual=m_pMapAccessor->GetCurCoordinate();
+                if (actual.m_sTerrainCoordX!=x || actual.m_sTerrainCoordY!=y) {
+                    m_bTerrainShadowMapUpdateNeeded=false;
+                    LogBox("[ERROR] Shadow/minimap generation stopped: wrong active sector.");
+                    return;
+                }
 				m_pMapManagerAccessor->SetTerrainModified();
-				m_pMapManagerAccessor->UpdateMap ((float) (x * CTerrainImpl::TERRAIN_XSIZE), - (float) (y * CTerrainImpl::TERRAIN_YSIZE), 0.0f);
 				pView->UpdateTargetPosition ((float) (x * CTerrainImpl::TERRAIN_XSIZE) - v3Target.x, - (float) (y * CTerrainImpl::TERRAIN_YSIZE) - v3Target.y);
 
 				m_pMapManagerAccessor->UpdateTerrainShadowMap();
