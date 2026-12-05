@@ -1701,6 +1701,17 @@ void CMapManagerAccessor::ReloadTerrainShadowTexture()
 
 bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
 {
+    // Some legacy reload callers pass GetName() by reference. Clear() mutates
+    // that string; own the destination before any save or destructive step.
+    const std::string requestedMapName=c_rstrMapName;
+    std::error_code ec;
+    const auto target=std::filesystem::path(requestedMapName);
+    if(requestedMapName.empty() ||
+       !std::filesystem::is_regular_file(target/"MapProperty.txt",ec)||ec||
+       !std::filesystem::is_regular_file(target/"Setting.txt",ec)||ec) {
+        LogBoxf("[ERROR] Map switch refused: expected map metadata missing or unreadable [%s].",requestedMapName.c_str());
+        return false;
+    }
     // Never clear or rename the old editable map after a failed save.
     if (IsMapReady() && !SaveMap()) {
         LogBox("[ERROR] Map switch refused: save failed; current map retained.");
@@ -1709,21 +1720,21 @@ bool CMapManagerAccessor::LoadMap (const std::string & c_rstrMapName)
     ++m_collisionOverlayGeneration;
 	m_pMapAccessor->Clear();
 	m_pMapAccessor->Leave();
-	m_pMapAccessor->SetName (c_rstrMapName);
+	m_pMapAccessor->SetName (requestedMapName);
     // Explicit editor-only marker; legacy maps keep existing terrain anchors.
-    std::ifstream mode(std::filesystem::path(c_rstrMapName) / "amphy-editor-mode.txt");
+    std::ifstream mode(std::filesystem::path(requestedMapName) / "amphy-editor-mode.txt");
     std::string modeValue;
     mode >> modeValue;
     m_pMapAccessor->SetAbsoluteObjectZ(modeValue=="absolute-z-v1");
     if (!m_pMapAccessor->LoadProperty()) {
-        LogBoxf("[ERROR] LoadMap: Invalid or unreadable MapProperty.txt. Dir: [%s].",c_rstrMapName.c_str());
+        LogBoxf("[ERROR] LoadMap: Invalid or unreadable MapProperty.txt. Dir: [%s].",requestedMapName.c_str());
         return false;
     }
-	__RefreshMapID (c_rstrMapName.c_str());
+	__RefreshMapID (requestedMapName.c_str());
 
 	if (CMapBase::MAPTYPE_INDOOR == m_pMapAccessor->GetType())
 	{
-		LogBoxf ("[ERROR] LoadMap: Failed to load Indoor Map. Dir: [%s].", c_rstrMapName.c_str());
+		LogBoxf ("[ERROR] LoadMap: Failed to load Indoor Map. Dir: [%s].", requestedMapName.c_str());
 		return false;
 	}
 	else if (CMapBase::MAPTYPE_OUTDOOR == m_pMapAccessor->GetType())
