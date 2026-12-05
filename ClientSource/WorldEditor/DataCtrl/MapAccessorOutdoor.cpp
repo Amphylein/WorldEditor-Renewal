@@ -147,7 +147,8 @@ bool CMapOutdoorAccessor::SaveProperty (const std::string & c_rstrFolder)
 {
 	std::string strfileName = c_rstrFolder;
 	strfileName += "\\MapProperty.txt";
-	FILE * File = fopen (strfileName.c_str(), "w");
+	AmphyEditor::SafeFileOutput output{std::filesystem::path(strfileName)};
+	FILE* File=output.Get();
 
 	if (!File)
 	{
@@ -174,8 +175,7 @@ bool CMapOutdoorAccessor::SaveProperty (const std::string & c_rstrFolder)
 	//	fprintf(File, "MapSetting \"Setting.txt\"\n", c_rstrFolder.c_str());
 	//	fprintf(File, "\n");
 
-	fclose (File);
-	return true;
+	return !ferror(File) && output.Commit();
 }
 
 bool CMapOutdoorAccessor::SaveSetting (const std::string & c_rstrFolder)
