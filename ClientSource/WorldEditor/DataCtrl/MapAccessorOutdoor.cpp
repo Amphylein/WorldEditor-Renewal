@@ -4,6 +4,10 @@
 #include <memory>
 #include <filesystem>
 #include "SafeFileOutput.h"
+#include "EditorSaveSafety.h"
+#include <algorithm>
+#include <cmath>
+#include "../../GameLib/Property.h"
 #include "NonPlayerCharacterInfo.h"
 #include "../Dialog/MapArrangeHeightProgressDialog.h"
 #include "../MainFrm.h"
@@ -47,17 +51,78 @@ void CMapOutdoorAccessor::SetSplatValue (float fValue)
 	m_matSplatAlpha._42 = m_fTerrainTexCoordBase * m_fSplatValue;
 }
 
+// The shared Update changes coordinates before calling the old void hook.
+// Preflight on the editor's existing virtual Update entry, without changing
+// GameLib or the client's async loading. Keep the predicate in sync with
+// pinned GameLib/MapOutdoorUpdate.cpp; INT/ENG must check the actual overlay.
+bool CMapOutdoorAccessor::Update(float x, float y, float z)
+{
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+        std::abs(x)>1e8f || std::abs(y)>1e8f || m_sTerrainCountX<=0 || m_sTerrainCountY<=0)
+        return false;
+    int ix, iy;
+    PR_FLOAT_TO_INT(x, ix);
+    float positiveY = y < 0 ? -y : y;
+    PR_FLOAT_TO_INT(positiveY, iy);
+    const short sx = MINMAX(0, ix / CTerrainImpl::TERRAIN_XSIZE, m_sTerrainCountX - 1);
+    const short sy = MINMAX(0, iy / CTerrainImpl::TERRAIN_YSIZE, m_sTerrainCountY - 1);
+    const bool initial = m_PrevCoordinate.m_sTerrainCoordX == -1 || m_PrevCoordinate.m_sTerrainCoordY == -1;
+    const bool transition = initial ||
+        m_CurCoordinate.m_sTerrainCoordX/LOAD_SIZE_WIDTH != sx/LOAD_SIZE_WIDTH ||
+        m_CurCoordinate.m_sTerrainCoordY/LOAD_SIZE_WIDTH != sy/LOAD_SIZE_WIDTH;
+    if (!transition)
+        return CMapOutdoor::Update(x,y,z);
+
+    if (m_saveFailure) return false; // explicit Save Map retries; no frame-by-frame writes
+    if (GetTickCount64()<m_retryLoadAfter) return false;
+    if (m_bReady) {
+        const auto failure = AmphyEditor::SaveSafety::SaveOutgoing(
+            [&]{return SaveTerrains();}, [&]{return SaveAreas();}, [&]{return SaveMonsterAreaInfo();});
+        if (failure != AmphyEditor::SaveSafety::Phase::None) {
+            MarkSaveFailure();
+            LogBoxf("[ERROR] Sector change refused (%d,%d)->(%d,%d): %s failed. Edits retained; fix the error and Save Map to retry.",
+                m_CurCoordinate.m_sTerrainCoordX,m_CurCoordinate.m_sTerrainCoordY,sx,sy,
+                AmphyEditor::SaveSafety::PhaseName(failure));
+            return false;
+        }
+    }
+
+    // Incoming cells are admitted before the base changes coordinates or
+    // slot pointers. Only append newly owned editor objects; roll back the
+    // appended suffix on failure, never delete old resident/selected objects.
+    const auto terrainCount=m_TerrainVector.size(), areaCount=m_AreaVector.size();
+    auto rollback=[&] {
+        while(m_AreaVector.size()>areaCount) {
+            delete static_cast<CAreaAccessor*>(m_AreaVector.back()); m_AreaVector.pop_back();
+        }
+        while(m_TerrainVector.size()>terrainCount) {
+            delete static_cast<CTerrainAccessor*>(m_TerrainVector.back()); m_TerrainVector.pop_back();
+        }
+    };
+    const WORD cellX=(ix % CTerrainImpl::TERRAIN_XSIZE)/CTerrainImpl::CELLSCALE;
+    const WORD cellY=(iy % CTerrainImpl::TERRAIN_YSIZE)/CTerrainImpl::CELLSCALE;
+    for(int ty=std::max<int>(0,sy-LOAD_SIZE_WIDTH);ty<=std::min<int>(m_sTerrainCountY-1,sy+LOAD_SIZE_WIDTH);++ty)
+        for(int tx=std::max<int>(0,sx-LOAD_SIZE_WIDTH);tx<=std::min<int>(m_sTerrainCountX-1,sx+LOAD_SIZE_WIDTH);++tx) {
+            if (!LoadArea(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY) ||
+                !LoadTerrain(static_cast<WORD>(tx),static_cast<WORD>(ty),cellX,cellY)) {
+                rollback();
+                m_retryLoadAfter=GetTickCount64()+1000;
+                LogBoxf("[ERROR] Sector change refused: cannot load (%d,%d). Previous slots retained.",tx,ty);
+                return false;
+            }
+        }
+    m_retryLoadAfter=0;
+    return CMapOutdoor::Update(x,y,z);
+}
+
 void CMapOutdoorAccessor::OnPreAssignTerrainPtr()
 {
-	if (!m_bReady)
-	{
-		return;
-	}
-	SaveTerrains();
-	SaveAreas();
-	SaveMonsterAreaInfo();
-	CMainFrame * pFrame = (CMainFrame*) AfxGetMainWnd();
-	pFrame->UpdateMapControlBar();
+    // Save has already succeeded before the coordinate change in Update.
+    // Never save from this non-cancellable hook.
+    if (m_bReady) {
+        CMainFrame* frame=(CMainFrame*)AfxGetMainWnd();
+        if(frame) frame->UpdateMapControlBar();
+    }
 }
 
 bool CMapOutdoorAccessor::SaveProperty (const std::string & c_rstrFolder)
@@ -1148,6 +1213,9 @@ bool CMapOutdoorAccessor::ResetToDefaultAttr()
 bool CMapOutdoorAccessor::Destroy()
 {
 	__DestroyProgressDialog();
+	m_saveFailure=false;
+	m_failedAreaLoads.clear();
+	m_retryLoadAfter=0;
 	// Join any loader work before deleting map-owned objects.
 	m_MapTerrainLoader.CancelAndWait();
 	assert(m_PendingMapCells.empty());
@@ -1186,7 +1254,8 @@ bool CMapOutdoorAccessor::Load (float x, float y, float z)
 	// TODO: SetRenderingDevice에서 Environment로 부터 라이트 속성을 넘겨줘야 스태틱 라이트가 제대로 작동한다.
 	CSpeedTreeForestDirectX9::Instance().SetRenderingDevice (ms_lpd3dDevice);
 
-	Update (x, y, z);
+	if (!Update (x, y, z))
+		return false;
 
 	m_envDataName = m_settings_envDataName;
 
@@ -1257,32 +1326,70 @@ void CMapOutdoorAccessor::RenderToShadowMap()
 
 bool CMapOutdoorAccessor::LoadArea (WORD wAreaCoordX, WORD wAreaCoordY, WORD wCellCoordX, WORD wCellCoordY)
 {
-	if (isAreaLoaded (wAreaCoordX, wAreaCoordY))
-	{
-		return true;
-	}
-
-	DWORD dwStartTime = timeGetTime();
-
-	unsigned long ulID = (unsigned long) (wAreaCoordX) * 1000L + (unsigned long) (wAreaCoordY);
-	char szAreaDataName[64];
-	_snprintf (szAreaDataName,	64, "%s\\%06u\\", m_strName.c_str(), ulID);
-
-	CAreaAccessor * pAreaAccessor = new CAreaAccessor;
-
-	pAreaAccessor->SetMapOutDoor (this);
-	pAreaAccessor->SetCoordinate (wAreaCoordX, wAreaCoordY);
-	pAreaAccessor->Load (szAreaDataName);
-
-	m_AreaVector.push_back (pAreaAccessor);
-
-	Tracef ("CMapOutdoor::LoadArea %d\n", timeGetTime() - dwStartTime);
-
-	return true;
+    if (isAreaLoaded(wAreaCoordX,wAreaCoordY)) return true;
+    const auto key=std::make_pair(wAreaCoordX,wAreaCoordY);
+    char sector[16]{};
+    snprintf(sector,sizeof(sector),"%06u",unsigned(wAreaCoordX)*1000u+unsigned(wAreaCoordY));
+    const auto directory=std::filesystem::path(m_strName)/sector;
+    const auto objectPath=directory/"AreaData.txt";
+    const auto ambiencePath=directory/"AreaAmbienceData.txt";
+    auto fail=[&](const std::filesystem::path& path,const std::string& reason) {
+        m_failedAreaLoads.insert(key);
+        LogBoxf("[ERROR] Area load refused [%s] (%u,%u): %s. Original file not writable through this area.",
+            path.string().c_str(),unsigned(wAreaCoordX),unsigned(wAreaCoordY),reason.c_str());
+        return false;
+    };
+    AmphyEditor::SaveSafety::AreaEnvelope objects,ambiences;
+    std::string reason;
+    if (!AmphyEditor::SaveSafety::Read(objectPath,false,PORTAL_ID_MAX_NUM,objects,reason))
+        return fail(objectPath,reason);
+    std::error_code ec;
+    const bool hasAmbience=std::filesystem::exists(ambiencePath,ec);
+    if(ec) return fail(ambiencePath,ec.message());
+    if(hasAmbience&&!AmphyEditor::SaveSafety::Read(ambiencePath,true,PORTAL_ID_MAX_NUM,ambiences,reason))
+        return fail(ambiencePath,reason);
+    // Missing property/incorrect type may otherwise be silently dropped by
+    // the legacy native loader, then disappear from the next SaveAreas.
+    auto check=[&](const auto& ids,bool ambience) {
+        for(auto crc:ids) {
+            CProperty* property=nullptr;const char* type=nullptr;
+            if(!CPropertyManager::Instance().Get(crc,&property)||!property||
+               !property->GetString("PropertyType",&type)||!type||
+               (prt::GetPropertyType(type)==prt::PROPERTY_TYPE_AMBIENCE)!=ambience) {
+                reason="unresolved or mismatched property CRC "+std::to_string(crc);return false;
+            }
+        }
+        return true;
+    };
+    if(!check(objects.crc,false)) return fail(objectPath,reason);
+    if(!check(ambiences.crc,true)) return fail(ambiencePath,reason);
+    auto candidate=std::make_unique<CAreaAccessor>();
+    candidate->SetMapOutDoor(this);
+    candidate->SetCoordinate(wAreaCoordX,wAreaCoordY);
+    const auto nativePath=directory.string()+"\\";
+    if(!candidate->Load(nativePath.c_str()))
+        return fail(objectPath,"native AreaData reader rejected the file");
+    auto expected=objects.crc;
+    expected.insert(expected.end(),ambiences.crc.begin(),ambiences.crc.end());
+    std::vector<std::uint32_t> actual;
+    for(DWORD i=0;i<candidate->GetObjectDataCount();++i) {
+        const CArea::TObjectData* data=nullptr;
+        if(!candidate->GetObjectDataPointer(i,&data)||!data)
+            return fail(objectPath,"native object inventory unavailable");
+        actual.push_back(data->dwCRC);
+    }
+    std::sort(expected.begin(),expected.end());
+    std::sort(actual.begin(),actual.end());
+    if(actual!=expected) return fail(objectPath,"native object inventory differs from loose files");
+    m_AreaVector.push_back(candidate.get());
+    candidate.release();
+    m_failedAreaLoads.erase(key);
+    return true;
 }
 
 void CMapOutdoorAccessor::__ClearGarvage()
 {
+    if (m_saveFailure) return;
 	if (m_bNowAccessGarvage)
 	{
 		return;
@@ -1296,6 +1403,7 @@ void CMapOutdoorAccessor::__ClearGarvage()
 
 void CMapOutdoorAccessor::__UpdateGarvage()
 {
+    if (m_saveFailure) return;
 	if (m_bNowAccessGarvage)
 	{
 		return;
@@ -1473,6 +1581,7 @@ void CMapOutdoorAccessor::ResetTextures()
 
 void CMapOutdoorAccessor::UpdateAreaList (long lCenterX, long lCenterY)
 {
+    if (m_saveFailure) return;
 	__ClearGarvage();
 
 	if (m_TerrainVector.size() <= AROUND_AREA_NUM && m_AreaVector.size() <= AROUND_AREA_NUM)
