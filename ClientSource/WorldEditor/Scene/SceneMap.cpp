@@ -1077,6 +1077,7 @@ void CSceneMap::StartPlaytestAt(float x,float y,float floorZ)
 void CSceneMap::StartPlaytestRay(const float* origin,const float* delta)
 {
     if (m_playActive || !m_pMapManagerAccessor || !m_pMapManagerAccessor->IsMapReady() ||
+        !m_pMapAccessor || m_pMapAccessor->HasSaveFailure() || m_pMapAccessor->HasUnresolvedLoadFailure() ||
         !m_pMapManagerAccessor->IsAbsoluteObjectZ() || !m_physicsBridge.PlayAvailable() ||
         m_physicsGeneration!=m_pMapManagerAccessor->GetCollisionOverlayGeneration())
     { LogBox("[ERROR] Playtest requires a current Jolt scene and W8 bridge DLL."); return; }
