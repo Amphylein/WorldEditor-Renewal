@@ -71,13 +71,15 @@ bool CMapOutdoorAccessor::Update(float x, float y, float z)
     const bool transition = initial ||
         m_CurCoordinate.m_sTerrainCoordX/LOAD_SIZE_WIDTH != sx/LOAD_SIZE_WIDTH ||
         m_CurCoordinate.m_sTerrainCoordY/LOAD_SIZE_WIDTH != sy/LOAD_SIZE_WIDTH;
+    // Even the no-transition base path processes the shared client queue.
+    // Never let an unexpected queued cell bypass editor-owned admission.
+    if (!m_PendingMapCells.empty()) {
+        TraceError("Editor update refused: unexpected shared client load queue.");return false;
+    }
     if (!transition)
         return CMapOutdoor::Update(x,y,z);
 
     if (m_saveFailure) return false; // explicit Save Map retries; no frame-by-frame writes
-    if (!m_PendingMapCells.empty()) {
-        TraceError("Editor sector transition refused: unexpected shared client load queue.");return false;
-    }
     if (GetTickCount64()<m_retryLoadAfter) return false;
     if (m_bReady) {
         try {
