@@ -13,6 +13,16 @@
 #include <utility>
 
 namespace AmphyEditor::SaveSafety {
+// The legacy SaveMap(folder) writes map metadata to folder but sector data
+// to the active map. Never allow a different destination to split the save.
+inline bool SameSaveDestination(const std::filesystem::path& active,
+                                const std::filesystem::path& requested) {
+    std::error_code ec;
+    if(active.empty()||requested.empty()||
+       !std::filesystem::is_directory(active,ec)||ec||
+       !std::filesystem::is_directory(requested,ec)||ec) return false;
+    return std::filesystem::equivalent(active,requested,ec)&&!ec;
+}
 enum class Phase { None, Terrain, Areas, Monster };
 template<class Terrain, class Areas, class Monster>
 Phase SaveOutgoing(Terrain terrain, Areas areas, Monster monster) {
